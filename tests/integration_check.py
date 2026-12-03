@@ -125,6 +125,7 @@ PLUGIN_DIR = Path(__file__).resolve().parents[1]
 
 EXPECTED_COMMANDS = {
     "ark帮助",
+    "ark插件仓库",
     "ark绑定",
     "ark绑定列表",
     "ark切换绑定",
@@ -348,7 +349,9 @@ async def main() -> int:
     check("根目录有 CHANGELOG.md", _changelog_path.is_file(), str(_changelog_path))
     if _changelog_path.is_file():
         _cl_text = _changelog_path.read_text(encoding="utf-8")
-        _cl_headings = re.findall(r"^###\s+(\d+\.\d+\.\d+)", _cl_text, re.M)
+        # CHANGELOG 里自建版用 `## x.y.z custom · 日期`，上游版本用
+        # `### x.y.z (日期)`，两种标题都要认。
+        _cl_headings = re.findall(r"^#{2,3}\s+(\d+\.\d+\.\d+)", _cl_text, re.M)
         check("CHANGELOG.md 至少有一个版本标题", bool(_cl_headings), _cl_headings[:3])
         check(
             "CHANGELOG.md 最新版本与插件版本一致",
