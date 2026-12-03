@@ -73,6 +73,7 @@ from .core.garrison import (
     build_context,
     build_maps,
     build_note_context as build_garrison_note_context,
+    current_streak,
     game_bond_rows,
 )
 from .core.hypergryph import HypergryphClient, HypergryphError
@@ -90,7 +91,7 @@ from .core.skland import SignInResult, SklandClient, SklandError, UserBinding
 from .core.store import Store
 
 PLUGIN_NAME = "astrbot_plugin_arknights"
-PLUGIN_VERSION = "1.0.0"
+PLUGIN_VERSION = "1.1.0"
 
 # 插件仓库（自建定制版）。国内直连 GitHub 常常超时，所以网页访问走 gh-proxy
 # 镜像节点，源码包直链走 ghfast（该节点只代理 raw/archive，不代理仓库网页）。
@@ -100,9 +101,10 @@ REPO_MIRROR = f"https://gh-proxy.com/{REPO_URL}"
 REPO_ZIP = f"https://ghfast.top/{REPO_URL}/archive/refs/heads/main.zip"
 
 # 卫戍排名缓存的 schema 版本。v2 起每条记录多存角色头像；v3 起把「叠层最高
-# 一局」换成「每一局终极模拟的盟约明细」（games），供单盟约排行榜逐局排名。
+# 一局」换成「每一局终极模拟的盟约明细」（games），供单盟约排行榜逐局排名；
+# v4 起再存最近连胜（streak）与最近一把的时间戳（last_game），供连胜榜使用。
 # 旧缓存缺这些字段，读到时按过期处理并重采。
-RANK_CACHE_VERSION = 3
+RANK_CACHE_VERSION = 4
 
 # 主盟约叠层榜默认展示前 10 名；`ark<盟约>排行榜 20` 可以放宽，上限防止出图爆炸。
 BOND_RANK_DEFAULT = 10
@@ -194,6 +196,7 @@ ark卫戍成功          卫戍协议最近 15 局成功战绩（出图）
 ark卫戍便签          卫戍协议统计便签（出图）
 ark卫戍总排名        所有绑定角色的卫戍奖杯排行（出图）
 ark卫戍群排名        本群成员的卫戍奖杯排行（出图）
+连胜榜              卫戍协议连胜榜：@机器人说「连胜榜」即可，赢一把 +1，断一把归零
 ark<盟约>排行榜 [数量]  单个盟约的叠层排行，写「排行榜/排行/榜」都行，默认前 10（出图）
 
 【官方公告】
@@ -215,6 +218,8 @@ ark订阅签到 / ark取消订阅签到  群内签到结果通知
 /ark插件仓库         罗德岛终端 GitHub 仓库（附国内镜像节点）
 
 账号凭证仅保存在本机，且不会在任何回复中回显。
+
+本插件纯公益，禁止售卖。遇到收费代装、收费代挂的一律不是本人，别付钱。
 
 群聊直接发送以 ark 开头的指令即可，不用 @ 机器人；斜杠可加可不加。
 """
@@ -275,6 +280,7 @@ HELP_SECTIONS = [
             {"cmd": "ark卫戍便签", "desc": "卫戍协议统计便签（出图）"},
             {"cmd": "ark卫戍总排名", "desc": "所有绑定角色的卫戍奖杯排行（出图，每次实时刷新）"},
             {"cmd": "ark卫戍群排名", "desc": "本群成员的卫戍奖杯排行（出图）"},
+            {"cmd": "连胜榜", "desc": "卫戍协议连胜榜，@机器人直接说「连胜榜」；赢一把 +1，断一把归零（出图）"},
             {
                 "cmd": "ark<盟约>排行榜 [数量]",
                 "desc": "单个盟约的叠层排行，默认前 10；写「排行榜 / 排行 / 榜」都行，如 迅捷排行 20（出图）",
@@ -333,7 +339,7 @@ class ArknightsPlugin(Star):
             )
 
             PUBLIC_COMMANDS.setdefault(PLUGIN_NAME, set()).update(
-                {"arkmaa", "ark海嗣", "ark插件仓库"}
+                {"arkmaa", "ark海嗣", "ark插件仓库", "连胜榜"}
             )
         except ImportError:
             pass  # The optional deployment policy is not part of upstream AstrBot.
@@ -1305,7 +1311,8 @@ class ArknightsPlugin(Star):
             f"罗德岛终端 · 插件仓库（v{PLUGIN_VERSION}）\n"
             f"GitHub 直连：{REPO_URL}\n"
             f"镜像节点：{REPO_MIRROR}\n"
-            f"源码包直链：{REPO_ZIP}"
+            f"源码包直链：{REPO_ZIP}\n"
+            "本插件纯公益，禁止售卖；任何收费代装、收费代挂都不是本人。"
         )
 
     @filter.command("ark绑定")
@@ -2929,12 +2936,16 @@ class ArknightsPlugin(Star):
                     for record in records
                     if record.get("trophyAfter") is not None
                 ]
+                # 连胜榜用：从最近一把往回数，赢一把加一，遇败归零。
+                streak, last_game = current_streak(records)
                 rows[uid] = {
                     "uid": uid,
                     "owner": owner,
                     "name": str(binding.get("nick_name") or uid),
                     "trophy": max(trophies) if trophies else 0,
                     "records": len(records),
+                    "streak": streak,
+                    "last_game": last_game,
                     "updated_at": now,
                     "v": RANK_CACHE_VERSION,
                     "avatar": avatar,
@@ -3282,6 +3293,39 @@ class ArknightsPlugin(Star):
             return
         yield event.chain_result([Image.fromFileSystem(str(image))])
 
+    async def _emit_streak_rank(
+        self,
+        event: AstrMessageEvent,
+        entries: list[dict[str, Any]],
+        active_total: int,
+        updated: int,
+    ):
+        """Render the win-streak board, falling back to plain text."""
+        for row in entries:
+            last = int(row.get("last_game") or 0)
+            row["last_text"] = (
+                datetime.fromtimestamp(last).strftime("%m-%d %H:%M") if last else "—"
+            )
+        context = {
+            "entries": entries,
+            "total": active_total,
+            "updated": datetime.fromtimestamp(updated).strftime("%m-%d %H:%M"),
+            "title": "卫戍协议 · 连胜榜",
+            "subtitle": (
+                f"最近连胜 · 赢一把 +1，断一把归零 · 共 {active_total} 个角色在榜"
+            ),
+        }
+        image = await self._render("garrison_streak.html", {"rank": context})
+        if image is None:
+            lines = [f"{context['title']}（共 {active_total} 个角色）"]
+            lines += [
+                f"{row['rank']}. {row['name']} · {row['streak']} 连胜"
+                for row in entries
+            ]
+            yield event.plain_result("\n".join(lines))
+            return
+        yield event.chain_result([Image.fromFileSystem(str(image))])
+
     async def _group_member_qq_ids(
         self, event: AstrMessageEvent, group_id: str
     ) -> set[str]:
@@ -3359,6 +3403,35 @@ class ArknightsPlugin(Star):
         except sqlite3.Error as exc:
             logger.debug("[卫戍群排名] 读取会话发言人失败: %s", exc)
         return keys
+
+    @filter.command("连胜榜", alias={"ark连胜榜", "卫戍连胜榜", "ark卫戍连胜榜"})
+    async def show_streak_rank(self, event: AstrMessageEvent):
+        """Show the live garrison win-streak board.
+
+        Only bindings whose newest game is a win make it onto the board: the
+        streak is counted backwards from the latest record, so a single defeat
+        resets it to 0 and drops that role off until it wins again.
+        """
+        rows, updated = await self._collect_garrison_rank(force=True)
+        active = [row for row in rows if int(row.get("streak") or 0) >= 1]
+        if not active:
+            yield event.plain_result(
+                "现在没有人在连胜中。\n"
+                "连胜榜只收最近一把还在赢的角色：赢一把算 1 连胜，断一把立刻归零。"
+            )
+            return
+        # 连胜数优先；同连胜的按最近一把的时间排，刚赢的在前。
+        active.sort(
+            key=lambda row: (int(row.get("streak") or 0), int(row.get("last_game") or 0)),
+            reverse=True,
+        )
+        entries = self._garrison_rank_entries(
+            active, await self._caller_uid(event), limit=40
+        )
+        async for result in self._emit_streak_rank(
+            event, entries, len(active), updated
+        ):
+            yield result
 
     @filter.command(
         "ark卫戍总排名",

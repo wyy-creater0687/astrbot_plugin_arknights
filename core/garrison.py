@@ -232,6 +232,41 @@ def prepare_record(record: dict[str, Any], maps: dict[str, Any]) -> dict[str, An
     }
 
 
+def _game_stamp(record: dict[str, Any]) -> int:
+    """Return the most reliable timestamp of one history record."""
+    for key in ("gameEndTs", "gameStartTs"):
+        try:
+            value = int(record.get(key) or 0)
+        except (TypeError, ValueError):
+            continue
+        if value:
+            return value
+    return 0
+
+
+def current_streak(records: list[dict[str, Any]]) -> tuple[int, int]:
+    """Count the caller's current win streak in a garrison history log.
+
+    The streak is read from the newest game backwards and stops at the first
+    loss, so a single defeat resets it to zero — that is exactly the rule the
+    streak board shows. Only ``completeState == 1`` counts as a win.
+
+    Args:
+        records: Raw ``data.records`` entries from the history log.
+
+    Returns:
+        Pair of ``(streak, newest_ts)``. ``streak`` is 0 when the newest game
+        was a loss or the log is empty; ``newest_ts`` is 0 for an empty log.
+    """
+    ordered = sorted(records or [], key=_game_stamp, reverse=True)
+    streak = 0
+    for record in ordered:
+        if int(record.get("completeState") or 0) != 1:
+            break
+        streak += 1
+    return streak, (_game_stamp(ordered[0]) if ordered else 0)
+
+
 def build_user(
     player_info: dict[str, Any] | None,
     maps: dict[str, Any],
