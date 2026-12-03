@@ -3,9 +3,13 @@
 from core.garrison import current_streak
 
 
-def game(win, end):
-    """Build a minimal history record: outcome flag plus end timestamp."""
-    return {"completeState": 1 if win else 0, "gameEndTs": end}
+def game(win, end, difficulty="ABYSS"):
+    """Build a minimal history record: outcome, end timestamp and tier."""
+    return {
+        "completeState": 1 if win else 0,
+        "gameEndTs": end,
+        "modeDifficulty": difficulty,
+    }
 
 
 def test_counts_every_win_from_the_newest_game():
@@ -35,5 +39,32 @@ def test_unsorted_input_is_sorted_by_time():
 
 
 def test_missing_outcome_counts_as_loss():
-    records = [{"gameEndTs": 10}, game(True, 20)]
+    records = [{"gameEndTs": 10, "modeDifficulty": "ABYSS"}, game(True, 20)]
     assert current_streak(records) == (1, 20)
+
+
+def test_other_difficulties_are_ignored():
+    # 中间两把是险境/绝境（NORMAL / HARD），既不打断也不延长终极连胜
+    records = [
+        game(True, 10),
+        game(False, 20, "NORMAL"),
+        game(True, 30),
+        game(False, 40, "HARD"),
+    ]
+    assert current_streak(records) == (2, 30)
+
+
+def test_non_ultimate_loss_does_not_reset():
+    # 最新一把是终极胜利，之后打了两把其它难度的败场：连胜仍是终极度那串
+    records = [game(False, 60, "FUNNY"), game(True, 40), game(True, 30)]
+    assert current_streak(records) == (2, 40)
+
+
+def test_no_ultimate_game_at_all():
+    records = [game(True, 10, "NORMAL"), game(True, 20, "HARD")]
+    assert current_streak(records) == (0, 0)
+
+
+def test_difficulty_none_counts_every_tier():
+    records = [game(True, 10, "NORMAL"), game(True, 20, "HARD"), game(True, 30)]
+    assert current_streak(records, difficulty=None) == (3, 30)

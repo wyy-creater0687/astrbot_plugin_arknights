@@ -91,7 +91,7 @@ from .core.skland import SignInResult, SklandClient, SklandError, UserBinding
 from .core.store import Store
 
 PLUGIN_NAME = "astrbot_plugin_arknights"
-PLUGIN_VERSION = "1.1.0"
+PLUGIN_VERSION = "1.1.1"
 
 # 插件仓库（自建定制版）。国内直连 GitHub 常常超时，所以网页访问走 gh-proxy
 # 镜像节点，源码包直链走 ghfast（该节点只代理 raw/archive，不代理仓库网页）。
@@ -102,9 +102,9 @@ REPO_ZIP = f"https://ghfast.top/{REPO_URL}/archive/refs/heads/main.zip"
 
 # 卫戍排名缓存的 schema 版本。v2 起每条记录多存角色头像；v3 起把「叠层最高
 # 一局」换成「每一局终极模拟的盟约明细」（games），供单盟约排行榜逐局排名；
-# v4 起再存最近连胜（streak）与最近一把的时间戳（last_game），供连胜榜使用。
-# 旧缓存缺这些字段，读到时按过期处理并重采。
-RANK_CACHE_VERSION = 4
+# v4 起再存最近连胜（streak）与最近一把的时间戳（last_game），供连胜榜使用；
+# v5 起连胜只算终极模拟（ABYSS），旧缓存里的 streak 是全部难度混算的，必须重采。
+RANK_CACHE_VERSION = 5
 
 # 主盟约叠层榜默认展示前 10 名；`ark<盟约>排行榜 20` 可以放宽，上限防止出图爆炸。
 BOND_RANK_DEFAULT = 10
@@ -196,7 +196,7 @@ ark卫戍成功          卫戍协议最近 15 局成功战绩（出图）
 ark卫戍便签          卫戍协议统计便签（出图）
 ark卫戍总排名        所有绑定角色的卫戍奖杯排行（出图）
 ark卫戍群排名        本群成员的卫戍奖杯排行（出图）
-连胜榜              卫戍协议连胜榜：@机器人说「连胜榜」即可，赢一把 +1，断一把归零
+连胜榜              卫戍协议连胜榜：@机器人说「连胜榜」即可，只算终极模拟，赢一把 +1，断一把归零
 ark<盟约>排行榜 [数量]  单个盟约的叠层排行，写「排行榜/排行/榜」都行，默认前 10（出图）
 
 【官方公告】
@@ -280,7 +280,7 @@ HELP_SECTIONS = [
             {"cmd": "ark卫戍便签", "desc": "卫戍协议统计便签（出图）"},
             {"cmd": "ark卫戍总排名", "desc": "所有绑定角色的卫戍奖杯排行（出图，每次实时刷新）"},
             {"cmd": "ark卫戍群排名", "desc": "本群成员的卫戍奖杯排行（出图）"},
-            {"cmd": "连胜榜", "desc": "卫戍协议连胜榜，@机器人直接说「连胜榜」；赢一把 +1，断一把归零（出图）"},
+            {"cmd": "连胜榜", "desc": "卫戍协议连胜榜，@机器人直接说「连胜榜」；只算终极模拟，赢一把 +1，断一把归零（出图）"},
             {
                 "cmd": "ark<盟约>排行榜 [数量]",
                 "desc": "单个盟约的叠层排行，默认前 10；写「排行榜 / 排行 / 榜」都行，如 迅捷排行 20（出图）",
@@ -2936,7 +2936,8 @@ class ArknightsPlugin(Star):
                     for record in records
                     if record.get("trophyAfter") is not None
                 ]
-                # 连胜榜用：从最近一把往回数，赢一把加一，遇败归零。
+                # 连胜榜用：只算终极模拟（ABYSS），从最近一把往回数，赢一把加一，
+                # 遇败归零；其它难度不参与，既不加长也不打断。
                 streak, last_game = current_streak(records)
                 rows[uid] = {
                     "uid": uid,
@@ -3312,7 +3313,7 @@ class ArknightsPlugin(Star):
             "updated": datetime.fromtimestamp(updated).strftime("%m-%d %H:%M"),
             "title": "卫戍协议 · 连胜榜",
             "subtitle": (
-                f"最近连胜 · 赢一把 +1，断一把归零 · 共 {active_total} 个角色在榜"
+                f"仅终极模拟 · 赢一把 +1，断一把归零 · 共 {active_total} 个角色在榜"
             ),
         }
         image = await self._render("garrison_streak.html", {"rank": context})
@@ -3406,18 +3407,28 @@ class ArknightsPlugin(Star):
 
     @filter.command("连胜榜", alias={"ark连胜榜", "卫戍连胜榜", "ark卫戍连胜榜"})
     async def show_streak_rank(self, event: AstrMessageEvent):
-        """Show the live garrison win-streak board.
+        """Show the live garrison win-streak board (终极模拟 only).
 
-        Only bindings whose newest game is a win make it onto the board: the
-        streak is counted backwards from the latest record, so a single defeat
-        resets it to 0 and drops that role off until it wins again.
+        Only 终极模拟 (``modeDifficulty == ABYSS``) games are counted, the same
+        tier the bond rankings use. Only bindings whose newest counted game is
+        a win make it onto the board: the streak is counted backwards from the
+        latest record, so a single defeat resets it to 0 and drops that role off
+        until it wins again.
         """
         rows, updated = await self._collect_garrison_rank(force=True)
-        active = [row for row in rows if int(row.get("streak") or 0) >= 1]
+        # 旧缓存（v4 及更早）里的 streak 是所有难度混算的结果，刷新失败的账号
+        # 会带着旧值留在 rows 里；只认当前 schema 的条目，宁缺勿错。
+        active = [
+            row
+            for row in rows
+            if int(row.get("streak") or 0) >= 1
+            and int(row.get("v") or 0) >= RANK_CACHE_VERSION
+        ]
         if not active:
             yield event.plain_result(
                 "现在没有人在连胜中。\n"
-                "连胜榜只收最近一把还在赢的角色：赢一把算 1 连胜，断一把立刻归零。"
+                "连胜榜只算终极模拟：最近一把终极作战还在赢才算，"
+                "赢一把算 1 连胜，断一把立刻归零。"
             )
             return
         # 连胜数优先；同连胜的按最近一把的时间排，刚赢的在前。

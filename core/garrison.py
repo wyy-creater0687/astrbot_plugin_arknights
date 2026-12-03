@@ -244,21 +244,35 @@ def _game_stamp(record: dict[str, Any]) -> int:
     return 0
 
 
-def current_streak(records: list[dict[str, Any]]) -> tuple[int, int]:
+def current_streak(
+    records: list[dict[str, Any]],
+    *,
+    difficulty: str | None = ULTIMATE_DIFFICULTY,
+) -> tuple[int, int]:
     """Count the caller's current win streak in a garrison history log.
 
     The streak is read from the newest game backwards and stops at the first
     loss, so a single defeat resets it to zero — that is exactly the rule the
     streak board shows. Only ``completeState == 1`` counts as a win.
 
+    Only one difficulty tier is counted by default: 终极模拟 (``ABYSS``), the
+    same tier the bond rankings and the note card use. Games of other tiers are
+    skipped entirely — they neither extend nor break the streak, and the
+    returned timestamp is the newest counted game rather than the newest game
+    in the log.
+
     Args:
         records: Raw ``data.records`` entries from the history log.
+        difficulty: Tier to count; defaults to 终极模拟. ``None`` counts every
+            tier (standard, 险境, 绝境, 终极 and 快速 alike).
 
     Returns:
-        Pair of ``(streak, newest_ts)``. ``streak`` is 0 when the newest game
-        was a loss or the log is empty; ``newest_ts`` is 0 for an empty log.
+        Pair of ``(streak, newest_ts)``. ``streak`` is 0 when the newest
+        counted game was a loss or no game of that tier exists; ``newest_ts``
+        is 0 when nothing was counted.
     """
-    ordered = sorted(records or [], key=_game_stamp, reverse=True)
+    counted = _only_difficulty(records, difficulty)
+    ordered = sorted(counted, key=_game_stamp, reverse=True)
     streak = 0
     for record in ordered:
         if int(record.get("completeState") or 0) != 1:
