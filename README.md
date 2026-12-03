@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.1-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.2-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -395,6 +395,13 @@ astrbot_plugin_arknights/
 
 <details>
 <summary>点击展开版本历史</summary>
+
+### 1.1.2 (2026-12-03)
+
+- 🐛 **修复「查询失败：请求失败: HTTP 405」**：森空岛网关在短时间大量请求后会临时限流，405 就是它的拒绝码——原来直接把这串状态码丢给用户。现在 GET 请求遇到 405 / 429 / 5xx 会自动退避重试一次（1.2–2.6 秒抖动），还不行才提示「森空岛在限流，绑定没动，稍后再试」
+- 🐛 **签到类 POST 不重试**：避免限流时把签到重复提交
+- ⚙️ **排名采集降速**：全量排名并发 3 → 2，每个账号之间加 0.15–0.5 秒随机间隔，从源头减少撞限流
+- ✅ 新增 `tests/test_retry.py`：重试、放弃、POST 不重试、正常单请求
 
 ### 1.1.1 (2026-12-03)
 

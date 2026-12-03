@@ -23,7 +23,7 @@ desc: |-
 
   仓库：`/ark插件仓库` 会给出 GitHub 地址与国内镜像节点。
 short_desc: 明日方舟数据查询、卫戍协议战绩与连胜榜、抽卡分析与签到
-version: "1.1.1"
+version: "1.1.2"
 author: Coe
 repo: https://github.com/wyy-creater0687/astrbot_plugin_arknights
 astrbot_version: ">=4.16,<5"

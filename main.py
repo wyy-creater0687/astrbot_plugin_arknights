@@ -91,7 +91,7 @@ from .core.skland import SignInResult, SklandClient, SklandError, UserBinding
 from .core.store import Store
 
 PLUGIN_NAME = "astrbot_plugin_arknights"
-PLUGIN_VERSION = "1.1.1"
+PLUGIN_VERSION = "1.1.2"
 
 # 插件仓库（自建定制版）。国内直连 GitHub 常常超时，所以网页访问走 gh-proxy
 # 镜像节点，源码包直链走 ghfast（该节点只代理 raw/archive，不代理仓库网页）。
@@ -153,6 +153,19 @@ SUYOU_ROSTER_DB = Path(
 # Do not include a bare HTTP 403 here: Skland also uses 403 for permission and
 # rate-limit responses, and deleting the binding on those would be destructive.
 AUTH_ERROR_MARKERS = ("未登录", "登录失效", "凭证失效", "失效", "过期", "unauthorized", "401")
+
+# 森空岛限流时网关可能直接回 405 / 429，或者给出「请求过多」这类文案。这类失败
+# 退避重试一下通常就过，不该让用户以为插件坏了，更不该清掉绑定。
+RATE_LIMIT_MARKERS = (
+    "405",
+    "429",
+    "请求过多",
+    "请求频繁",
+    "风控",
+    "限流",
+    "too many requests",
+    "rate limit",
+)
 
 # How many source images to forward when a card cannot be rendered; the rest are
 # reachable through `ark公告 <编号>`.
@@ -1719,6 +1732,14 @@ class ArknightsPlugin(Star):
                 "绑定不会被自动清除，请稍后重试；"
                 "如果一直失败，再发送 `ark绑定` 重新扫码。"
             )
+        if any(marker.lower() in text.lower() for marker in RATE_LIMIT_MARKERS):
+            # 网关限流：退避重试已经在客户端做过一次，到这里说明还没缓过来。
+            logger.warning("Rate limited (%s); keeping binding", text[:120])
+            return (
+                "森空岛这会儿在限流（临时风控），请求被挡回来了。\n"
+                "绑定和记录都没动，过一两分钟再发一次就行；"
+                "刚连着发过排名/便签的时候最容易触发。"
+            )
         logger.warning("Query failed: %s", text[:200])
         return f"查询失败：{text}"
 
@@ -2887,7 +2908,10 @@ class ArknightsPlugin(Star):
             users = {
                 key: value for key, value in users.items() if key in owner_keys
             }
-        semaphore = asyncio.Semaphore(3)
+        # 全量排名要给每个绑定各发几个请求，并发压太高会撞上森空岛限流（用户
+        # 看到的就是「请求失败: HTTP 405」）。压到 2 并发，并给每个账号加一点
+        # 随机间隔，把瞬时速率压在风控线以下。
+        semaphore = asyncio.Semaphore(2)
         bonds_written = False
 
         async def fetch_user(owner: str, user: dict[str, Any]) -> None:
@@ -2905,6 +2929,8 @@ class ArknightsPlugin(Star):
                 if not uid or uid in rows:
                     continue
                 async with semaphore:
+                    # 每个账号之间错开一点，避免同时打满网关触发限流。
+                    await asyncio.sleep(random.uniform(0.15, 0.5))
                     try:
                         resource, records = await GarrisonClient(self.skland).fetch(
                             cred, uid

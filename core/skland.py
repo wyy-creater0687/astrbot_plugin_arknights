@@ -13,12 +13,14 @@ stand on their own.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import gzip
 import hashlib
 import hmac
 import json
 import math
+import random
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -28,6 +30,13 @@ from urllib.parse import urlencode, urlparse
 
 import httpx
 from Crypto.Cipher import AES, DES, PKCS1_v1_5
+
+# 森空岛的网关在短时间大量请求后会临时拒绝：限流时回 405 / 429，云侧抖动
+# 常见 500 / 502 / 503 / 504。这些都是「等一会儿再来」的信号，不是凭证问题，
+# 所以对幂等的 GET 自动退避重试一次，避免把裸状态码甩给用户。
+RETRY_STATUSES = frozenset({405, 429, 500, 502, 503, 504})
+RETRY_METHODS = frozenset({"GET", "HEAD"})
+RETRY_DELAYS = (1.2, 2.6)
 from Crypto.PublicKey import RSA
 from Crypto.Util.Padding import pad
 
@@ -476,6 +485,7 @@ class SklandClient:
         headers: dict[str, str] | None = None,
         json_data: dict[str, Any] | None = None,
         content: str | None = None,
+        retries: int = 1,
     ) -> Any:
         """Perform one HTTP request and decode its JSON response.
 
@@ -486,6 +496,9 @@ class SklandClient:
             json_data: JSON body to serialize.
             content: Raw body sent verbatim; takes precedence over json_data and
                 guarantees the signed bytes equal the transmitted bytes.
+            retries: Extra attempts after a rate-limit or gateway status. Only
+                idempotent methods are retried, so a sign-in POST is never
+                repeated behind the caller's back.
 
         Returns:
             Decoded JSON payload.
@@ -494,17 +507,31 @@ class SklandClient:
             SklandError: On transport failure, non-2xx status or malformed JSON.
         """
         client = await self._get_client()
-        try:
-            if content is not None:
-                resp = await client.request(
-                    method, url, headers=headers, content=content
-                )
-            else:
-                resp = await client.request(
-                    method, url, headers=headers, json=json_data
-                )
-        except httpx.HTTPError as exc:
-            raise SklandError(f"请求失败: {exc}") from exc
+        attempt = 0
+        while True:
+            try:
+                if content is not None:
+                    resp = await client.request(
+                        method, url, headers=headers, content=content
+                    )
+                else:
+                    resp = await client.request(
+                        method, url, headers=headers, json=json_data
+                    )
+            except httpx.HTTPError as exc:
+                raise SklandError(f"请求失败: {exc}") from exc
+
+            if (
+                resp.status_code in RETRY_STATUSES
+                and method.upper() in RETRY_METHODS
+                and attempt < retries
+            ):
+                # 限流/网关抖动：退避一次再试，别让用户看到裸 405。
+                delay = random.uniform(*RETRY_DELAYS) * (attempt + 1)
+                attempt += 1
+                await asyncio.sleep(delay)
+                continue
+            break
 
         if resp.status_code >= 400:
             # Skland explains the real reason in the body even on a 4xx.
