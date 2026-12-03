@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      {{ base_css | safe }}
+
+      .card.t-garrison-bond-rank {
+        --theme: #35d39a;
+        --theme-2: #58d5e8;
+        --theme-soft: rgba(53, 211, 154, 0.12);
+        width: 900px;
+        padding: 30px 30px 22px;
+        background-image: linear-gradient(165deg, #151824 0%, #0b0d14 72%);
+      }
+      .card.t-garrison-bond-rank::after {
+        display: none;
+      }
+
+      .gb-top {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        margin-bottom: 14px;
+      }
+      .gb-title {
+        font-size: 24px;
+        font-weight: 800;
+        letter-spacing: 1px;
+      }
+      .gb-updated {
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      .gb-sub {
+        display: flex;
+        align-items: baseline;
+        gap: 4px;
+        margin-bottom: 14px;
+      }
+      .gb-bond {
+        font-size: 20px;
+        font-weight: 800;
+        color: #35d39a;
+        letter-spacing: 1px;
+      }
+      .gb-suffix {
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--label);
+      }
+      .gb-note {
+        margin-left: 14px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+
+      .gb-row {
+        display: grid;
+        grid-template-columns: 34px 46px minmax(0, 1fr) 118px minmax(0, 1.7fr);
+        align-items: center;
+        gap: 12px;
+        padding: 10px 14px;
+        margin-bottom: 8px;
+        border: 1px solid var(--line-soft);
+        border-radius: 10px;
+        background: var(--panel-alt);
+      }
+      .gb-row.is-me {
+        border-color: color-mix(in srgb, #35d39a 45%, transparent);
+        background: color-mix(in srgb, #35d39a 8%, var(--panel-alt));
+      }
+      .gb-rank {
+        font-size: 22px;
+        font-weight: 800;
+        color: var(--muted);
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+      .gb-row.tone-1 .gb-rank {
+        color: #35d39a;
+      }
+      .gb-row.tone-23 .gb-rank {
+        color: #ffc857;
+      }
+      .gb-avatar {
+        width: 46px;
+        height: 46px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 1px solid var(--line-strong);
+      }
+      .gb-who {
+        min-width: 0;
+      }
+      .gb-name {
+        font-size: 16px;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .gb-meta {
+        margin-top: 2px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .gb-band {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 5px;
+        font-size: 11px;
+        color: var(--label);
+      }
+      .gb-band img {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+      }
+
+      .gb-main {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        padding: 7px 6px 5px;
+        border: 1px solid color-mix(in srgb, #35d39a 40%, transparent);
+        border-radius: 8px;
+        background: color-mix(in srgb, #35d39a 7%, transparent);
+      }
+      .gb-main-v {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 20px;
+        font-weight: 800;
+        color: #35d39a;
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+      }
+      .gb-main-v img {
+        width: 18px;
+        height: 18px;
+        object-fit: contain;
+      }
+      .gb-main-n {
+        font-size: 10px;
+        color: #35d39a;
+        opacity: 0.85;
+      }
+
+      .gb-others {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 14px;
+        justify-content: flex-start;
+        align-items: center;
+      }
+      .gb-alt {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .gb-alt img {
+        width: 16px;
+        height: 16px;
+        object-fit: contain;
+        opacity: 0.85;
+      }
+      .gb-alt .v {
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--text);
+      }
+      .gb-alt .n {
+        font-size: 10px;
+        color: var(--muted);
+      }
+
+      .gb-time {
+        grid-column: 4 / -1;
+        margin-top: -6px;
+        text-align: right;
+        font-size: 11px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .gb-foot {
+        margin-top: 10px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+        font-size: 11px;
+        line-height: 1.7;
+        color: var(--muted);
+      }
+      .gb-empty {
+        padding: 40px 4px;
+        text-align: center;
+        font-size: 14px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card t-garrison-bond-rank">
+      <div class="gb-top">
+        <div class="gb-title">卫戍协议 · 叠层排行榜</div>
+        <div class="gb-updated">最近更新：{{ rank.updated }}</div>
+      </div>
+      <div class="gb-sub">
+        <span class="gb-bond">{{ rank.bond_name }}</span>
+        <span class="gb-suffix">榜</span>
+        <span class="gb-note">仅终极模拟 · 只看该盟约自己的层数，同一角色多局可重复上榜</span>
+      </div>
+
+      {% if rank.entries %}
+        {% for row in rank.entries %}
+        <div class="gb-row{% if row.is_me %} is-me{% endif %}{% if row.tone %} tone-{{ row.tone }}{% endif %}">
+          <div class="gb-rank">{{ row.rank }}</div>
+          {% if row.avatar %}
+          <img class="gb-avatar" src="{{ row.avatar }}" alt="" />
+          {% else %}
+          <div class="gb-avatar"></div>
+          {% endif %}
+          <div class="gb-who">
+            <div class="gb-name">{{ row.name }}</div>
+            <div class="gb-meta">
+              #{{ row.uid_tail }}{% if row.owner %} · {{ 'QQ' if row.owner_is_qq else 'ID' }} {{ row.owner }}{% endif %}
+            </div>
+            {% if row.strategy %}
+            <div class="gb-band">
+              {% if row.strategy_icon %}<img src="{{ row.strategy_icon }}" alt="" />{% endif %}
+              <span>{{ row.strategy }}</span>
+            </div>
+            {% endif %}
+          </div>
+          <div class="gb-main">
+            <div class="gb-main-v">
+              {% if row.main.icon %}<img src="{{ row.main.icon }}" alt="" />{% endif %}
+              <span>{{ row.main.layer }}</span>
+            </div>
+            <div class="gb-main-n">{{ row.main.name }}</div>
+          </div>
+          <div class="gb-others">
+            {% for alt in row.others %}
+            <div class="gb-alt">
+              {% if alt.icon %}<img src="{{ alt.icon }}" alt="" />{% endif %}
+              <span class="v">{{ alt.layer }}</span>
+              <span class="n">{{ alt.name }}</span>
+            </div>
+            {% endfor %}
+          </div>
+          <div class="gb-time">{{ row.time }}</div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="gb-empty">还没有人的主盟约是「{{ rank.bond_name }}」，或者缓存里没有叠层记录。</div>
+      {% endif %}
+
+      <div class="gb-foot">
+        数据来源：森空岛卫戍协议接口 · 每个绑定角色的每一局终极模拟单独参与排名，只比该盟约自己的叠层 · 共 {{ rank.total }} 条
+      </div>
+    </div>
+  </body>
+</html>

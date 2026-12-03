@@ -1,0 +1,774 @@
+"""Garrison protocol (卫戍协议) battle-record query.
+
+The module has two halves, mirroring ``core/gacha.py``:
+
+* Pure mapping and context builders that shape the ``guide/resource`` and
+  ``history-log`` payloads into template data. They take plain dicts so they can
+  be unit tested against captured payloads.
+* :class:`GarrisonClient`, which fetches the two signed endpoints through a
+  :class:`~core.skland.SklandClient`.
+
+This module never imports ``astrbot``; the display names come straight from the
+payloads and the plugin's own character table.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import Any
+
+from .skland import Credential, SklandClient
+
+# Display label tables, read out of the official guide tool's bundle.
+MODE_LABELS = {"MULTI": "联合模拟", "SINGLE": "独立模拟", "LOCAL": "本地模拟"}
+DIFFICULTY_LABELS = {
+    "FUNNY": "标准模拟",
+    "NORMAL": "险境模拟",
+    "HARD": "绝境模拟",
+    "ABYSS": "终极模拟",
+    "FAST": "快速模拟",
+}
+
+# ``chessLevel`` is 1..6; index 0 holds the fallback for a missing level.
+ROMAN = ("0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII")
+
+# 常用盟约 / 常用策略 / 近 10 局总层 以及 `/ark<盟约>排行榜` 只统计终极模拟
+# （``modeDifficulty = ABYSS``，界面上的「终极作战」）。其它难度不参与。
+ULTIMATE_DIFFICULTY = "ABYSS"
+
+MAX_RECORDS = 15
+MAX_SUCCESS = 15
+MAX_HISTORY = 100
+
+
+class GarrisonError(Exception):
+    """Raised when a garrison query cannot produce a result."""
+
+
+def mode_label(value: Any) -> str:
+    """Map a ``modeType`` code to its display label.
+
+    Args:
+        value: Raw ``modeType`` value.
+
+    Returns:
+        The label, the raw value when unknown, or ``"-"`` when empty.
+    """
+    return MODE_LABELS.get(str(value or ""), str(value or "") or "-")
+
+
+def difficulty_label(value: Any) -> str:
+    """Map a ``modeDifficulty`` code to its display label.
+
+    Args:
+        value: Raw ``modeDifficulty`` value.
+
+    Returns:
+        The label, the raw value when unknown, or ``"-"`` when empty.
+    """
+    return DIFFICULTY_LABELS.get(str(value or ""), str(value or "") or "-")
+
+
+def roman_level(value: Any) -> str:
+    """Render a chess level as a Roman numeral.
+
+    Args:
+        value: ``chessLevel`` value.
+
+    Returns:
+        Roman numeral clamped to the supported range, ``"0"`` when absent.
+    """
+    try:
+        level = int(value or 0)
+    except (TypeError, ValueError):
+        level = 0
+    return ROMAN[min(max(level, 0), len(ROMAN) - 1)]
+
+
+def format_ts(value: Any) -> str:
+    """Format a unix timestamp as a short local ``MM-DD HH:MM`` string.
+
+    Args:
+        value: Unix timestamp; invalid values yield ``"-"``.
+
+    Returns:
+        Formatted timestamp or ``"-"``.
+    """
+    try:
+        return datetime.fromtimestamp(int(value)).strftime("%m-%d %H:%M")
+    except (TypeError, ValueError, OSError, OverflowError):
+        return "-"
+
+
+def build_maps(resource: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """Index the guide resource so ids can be shown as names.
+
+    Args:
+        resource: The ``guide/resource`` ``data`` payload.
+
+    Returns:
+        Mapping with ``bands``, ``bonds``, ``chars`` and ``items`` keyed by id.
+    """
+    resource = resource or {}
+
+    def index(items: Any, key: str) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for item in items or []:
+            if isinstance(item, dict) and item.get(key):
+                out[str(item[key])] = item
+        return out
+
+    return {
+        "bands": index(resource.get("strategies"), "strategyId"),
+        "bonds": index(resource.get("bonds"), "bondId"),
+        "chars": index(resource.get("chars"), "charId"),
+        "items": index(resource.get("items"), "itemId"),
+    }
+
+
+def pick_char(maps: dict[str, Any], chess: dict[str, Any]) -> dict[str, Any]:
+    """Resolve a chess piece to its portrait, Roman level and equip icons.
+
+    ``chessInfo`` already carries ``charId`` and ``charName``; the resource only
+    supplies the portrait and the equip icons.
+
+    Args:
+        maps: Indexed resource tables from :func:`build_maps`.
+        chess: One ``chessSquad`` entry.
+
+    Returns:
+        Template-ready unit with ``avatar``, ``roman``, ``level`` and ``equips``.
+    """
+    chess = chess or {}
+    info = chess.get("chessInfo") or {}
+    char_id = str(info.get("charId") or chess.get("charId") or "")
+    char = maps["chars"].get(char_id, {})
+    equips = []
+    for equip in chess.get("equips") or []:
+        raw = maps["items"].get(str(equip.get("equipId") or ""), {})
+        icon = str(raw.get("iconUrl") or "")
+        if icon:
+            equips.append({"icon": icon})
+    # ``chessLevel`` comes from the payload, so treat it like ``roman_level``
+    # does: a non-numeric value must not raise outside the command's guard.
+    try:
+        level = int(info.get("chessLevel") or 0)
+    except (TypeError, ValueError):
+        level = 0
+    return {
+        "name": str(info.get("charName") or char.get("name") or char_id),
+        "avatar": str(char.get("avatarUrl") or char.get("halfBodyUrl") or ""),
+        "roman": roman_level(level),
+        "level": level,
+        "equips": equips,
+    }
+
+
+def _duration(end_ts: Any, start_ts: Any) -> str:
+    """Format the game duration from its unix timestamps.
+
+    Args:
+        end_ts: ``gameEndTs``.
+        start_ts: ``gameStartTs``.
+
+    Returns:
+        ``"X分YY秒"``, or ``"-"`` when the timestamps are unusable.
+    """
+    try:
+        seconds = max(0, int(end_ts or 0) - int(start_ts or 0))
+    except (TypeError, ValueError):
+        return "-"
+    return f"{seconds // 60}分{seconds % 60:02d}秒" if seconds else "-"
+
+
+def prepare_record(record: dict[str, Any], maps: dict[str, Any]) -> dict[str, Any]:
+    """Shape one history record for the template.
+
+    Args:
+        record: One ``data.records`` entry.
+        maps: Indexed resource tables from :func:`build_maps`.
+
+    Returns:
+        Template-ready game with badge, mode, strategy, squad, bonds and footer.
+    """
+    band = maps["bands"].get(str(record.get("bandId") or ""), {})
+    bonds = []
+    for bond in record.get("bondInfo") or []:
+        raw = maps["bonds"].get(str(bond.get("bondId") or ""), {})
+        bonds.append(
+            {
+                "name": str(raw.get("name") or bond.get("bondId") or ""),
+                "icon": str(raw.get("iconUrl") or ""),
+                "layer": bond.get("layer") or 0,
+                "activate": bool(bond.get("activate")),
+            }
+        )
+    bonds.sort(key=lambda item: (-item["activate"], -item["layer"]))
+
+    squad = [pick_char(maps, chess) for chess in record.get("chessSquad") or []]
+    squad.sort(key=lambda unit: -unit["level"])
+
+    success = int(record.get("completeState") or 0) == 1
+    return {
+        "success": success,
+        # The badge always states the outcome; the payload's ``title`` is empty
+        # in practice and must never replace it.
+        "title": "模拟成功" if success else "模拟失败",
+        "pass_round": record.get("passRound") or 0,
+        "mode": mode_label(record.get("modeType")),
+        "band_icon": str(band.get("iconUrl") or ""),
+        "strategy_name": str(band.get("name") or record.get("bandId") or ""),
+        "difficulty": difficulty_label(record.get("modeDifficulty")),
+        "version": str(record.get("versionId") or ""),
+        "start": format_ts(record.get("gameStartTs")),
+        "duration": _duration(record.get("gameEndTs"), record.get("gameStartTs")),
+        "trophy_before": record.get("trophyBefore"),
+        "trophy_after": record.get("trophyAfter"),
+        "kill_cnt": record.get("killCnt"),
+        "coin_cost": record.get("coinCost"),
+        "squad": squad,
+        "bonds": bonds,
+    }
+
+
+def build_user(
+    player_info: dict[str, Any] | None,
+    maps: dict[str, Any],
+    char_names: dict[str, str] | None,
+) -> dict[str, Any]:
+    """Build the account header from the ``player/info`` payload.
+
+    The assistant operator name prefers the guide resource, then falls back to
+    the plugin's own character table because basic operators such as Amiya are
+    absent from the guide.
+
+    Args:
+        player_info: The ``player/info`` ``data`` payload.
+        maps: Indexed resource tables from :func:`build_maps`.
+        char_names: ``id -> name`` table from ``core.gamedata``.
+
+    Returns:
+        Template-ready user bar.
+    """
+    status = (player_info or {}).get("status") or {}
+    secretary = status.get("secretary") or {}
+    char_id = str(secretary.get("charId") or "")
+    char = maps["chars"].get(char_id, {})
+    char_names = char_names or {}
+    return {
+        "uid": str(status.get("uid") or ""),
+        "name": str(status.get("name") or ""),
+        "level": status.get("level") or "",
+        "avatar": (status.get("avatar") or {}).get("url") or "",
+        "secretary_name": str(char.get("name") or char_names.get(char_id) or char_id),
+        "secretary_icon": str(char.get("avatarUrl") or ""),
+    }
+
+
+def build_context(
+    resource: dict[str, Any] | None,
+    records: list[dict[str, Any]] | None,
+    player_info: dict[str, Any] | None,
+    char_names: dict[str, str] | None,
+    limit: int = MAX_RECORDS,
+    success_only: bool = False,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """Build the template context for the recent-games card.
+
+    Args:
+        resource: The ``guide/resource`` ``data`` payload.
+        records: The ``history-log`` records, newest first.
+        player_info: The ``player/info`` ``data`` payload.
+        char_names: ``id -> name`` table from ``core.gamedata``.
+        limit: Maximum number of games to show.
+        success_only: Keep only completed runs and use the success limit.
+        offset: Skip this many (filtered) records before slicing.
+
+    Returns:
+        Context dict with ``season_name``, ``version``, ``phase_name``,
+        ``heading``, ``user`` and ``records``.
+    """
+    maps = build_maps(resource)
+    seasons = (resource or {}).get("seasons") or []
+    season = seasons[0] if seasons else {}
+    version_info = (resource or {}).get("versionInfo") or {}
+    raw_records = list(records or [])
+    if success_only:
+        raw_records = [
+            record
+            for record in raw_records
+            if int(record.get("completeState") or 0) == 1
+        ]
+        limit = min(limit, MAX_SUCCESS)
+    offset = max(0, offset)
+    records_shaped = [
+        prepare_record(record, maps)
+        for record in raw_records[offset : offset + limit]
+    ]
+    version = str(version_info.get("versionId") or "")
+    if not version and records_shaped:
+        version = str(records_shaped[0].get("version") or "")
+    heading = (
+        f"成功战绩 · 最近 {len(records_shaped)} 局"
+        if success_only
+        else f"最近战绩 · {len(records_shaped)} 局"
+    )
+    return {
+        "season_name": str(season.get("name") or ""),
+        "version": version or "-",
+        "phase_name": str(version_info.get("phaseName") or ""),
+        "heading": heading,
+        # Keep one full-width game per row so the operator portraits stay
+        # readable; the card is intentionally a tall image.
+        "compact": False,
+        "user": build_user(player_info, maps, char_names),
+        # Keyed "records" rather than "items" because Jinja resolves
+        # ``garrison.items`` to the dict's own ``.items`` method.
+        "records": records_shaped,
+    }
+
+
+def _safe_int(value: Any) -> int:
+    """Read an integer from a payload field, defaulting to zero."""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _percent(pass_count: int, total: int) -> float:
+    """Return a rounded pass percentage for bars and labels."""
+    return round(pass_count / total * 100, 1) if total else 0.0
+
+
+def build_note_context(
+    resource: dict[str, Any] | None,
+    records: list[dict[str, Any]] | None,
+    player_info: dict[str, Any] | None,
+    char_names: dict[str, str] | None,
+    historical_best: int = 0,
+) -> dict[str, Any]:
+    """Build the Stronghold Protocol summary (卫戍便签) context."""
+    maps = build_maps(resource)
+    raw_records = [record for record in (records or []) if isinstance(record, dict)]
+    total = len(raw_records)
+    passed = [
+        record
+        for record in raw_records
+        if _safe_int(record.get("completeState")) == 1
+    ]
+    pass_count = len(passed)
+    # The history endpoint only returns the latest 100 records; a full page
+    # means there may be older games, so show "100+".
+    total_display = f"{total}+" if total >= 100 else str(total)
+    trophies = [
+        _safe_int(record.get("trophyAfter"))
+        for record in raw_records
+        if record.get("trophyAfter") is not None
+    ]
+    trophy = max(trophies) if trophies else 0
+    # The original history endpoint stores the solo difficulty tier in the
+    # ``mode`` label (e.g. "难度等级15").  Take the highest one as the best
+    # independent-simulation record.
+    solo_levels: list[int] = []
+    for record in raw_records:
+        if str(record.get("modeType") or "") != "SINGLE":
+            continue
+        match = re.search(
+            r"(?:规程等级|难度等级)\s*(\d+)",
+            str(record.get("mode") or ""),
+        )
+        if match:
+            solo_levels.append(int(match.group(1)))
+    best_solo_level = max(solo_levels) if solo_levels else 0
+    historical_best = max(0, _safe_int(historical_best))
+    best_level = max(best_solo_level, historical_best)
+    if not best_level:
+        best_level = (trophy + 9) // 10 if trophy else 0
+    best_label = "规程等级"
+    kills = sum(_safe_int(record.get("killCnt")) for record in raw_records)
+    coins = sum(_safe_int(record.get("coinCost")) for record in raw_records)
+
+    difficulty_order = ("FUNNY", "NORMAL", "HARD", "ABYSS")
+    mode_order = ("MULTI", "SINGLE", "LOCAL")
+
+    def collect(key: str, order: tuple[str, ...], labeler) -> list[dict[str, Any]]:
+        buckets: dict[str, dict[str, Any]] = {}
+        for record in raw_records:
+            raw_key = str(record.get(key) or "")
+            bucket = buckets.setdefault(
+                raw_key,
+                {"label": labeler(raw_key), "pass": 0, "total": 0},
+            )
+            bucket["total"] += 1
+            if _safe_int(record.get("completeState")) == 1:
+                bucket["pass"] += 1
+        ordered = [
+            buckets.pop(name)
+            for name in order
+            if name in buckets
+        ]
+        ordered.extend(buckets.values())
+        for row in ordered:
+            row["rate"] = _percent(row["pass"], row["total"])
+            row["bar"] = min(100.0, max(0.0, row["rate"]))
+        return ordered
+
+    starts = [
+        _safe_int(record.get("gameStartTs"))
+        for record in raw_records
+        if record.get("gameStartTs")
+    ]
+    start_text = format_ts(min(starts)) if starts else "-"
+    end_text = format_ts(max(starts)) if starts else "-"
+    seasons = (resource or {}).get("seasons") or []
+    season = seasons[0] if seasons else {}
+    version_info = (resource or {}).get("versionInfo") or {}
+
+    return {
+        "season_name": str(season.get("name") or ""),
+        "version": str(version_info.get("versionId") or "-"),
+        "phase_name": str(version_info.get("phaseName") or ""),
+        "user": build_user(player_info, maps, char_names),
+        "total": total,
+        "total_display": total_display,
+        "pass": pass_count,
+        "pass_rate": _percent(pass_count, total),
+        "trophy": trophy,
+        "best_level": best_level,
+        "best_label": best_label,
+        "kills": kills,
+        "coins": coins,
+        "start": start_text,
+        "end": end_text,
+        "difficulties": collect("modeDifficulty", difficulty_order, difficulty_label),
+        "modes": collect("modeType", mode_order, mode_label),
+        # 最近 100 局的盟约 / 策略偏好与总层走势：便签下半部分的三块内容。
+        "common_bonds": summarize_bonds(raw_records, maps),
+        "common_strategies": summarize_strategies(raw_records, maps),
+        "recent_layers": recent_layer_series(raw_records, maps),
+    }
+
+
+def _bond_row(raw: dict[str, Any], layer: int) -> dict[str, Any]:
+    """Shape one bond into the name/icon/layer tuple the templates use."""
+    return {
+        "name": str(raw.get("name") or ""),
+        "icon": str(raw.get("iconUrl") or ""),
+        "layer": layer,
+    }
+
+
+def _only_difficulty(
+    records: list[dict[str, Any]] | None,
+    difficulty: str | None,
+) -> list[dict[str, Any]]:
+    """Keep only records of one difficulty tier (``ABYSS`` = 终极模拟)."""
+    rows = [record for record in (records or []) if isinstance(record, dict)]
+    if not difficulty:
+        return rows
+    return [
+        record
+        for record in rows
+        if str(record.get("modeDifficulty") or "") == difficulty
+    ]
+
+
+def _bond_layers(record: dict[str, Any], maps: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return one record's active bonds sorted by layer, highest first."""
+    rows = []
+    for bond in record.get("bondInfo") or []:
+        layer = _safe_int(bond.get("layer"))
+        if layer <= 0:
+            continue
+        raw = maps["bonds"].get(str(bond.get("bondId") or ""), {})
+        rows.append(_bond_row(raw, layer))
+    rows.sort(key=lambda item: -item["layer"])
+    return rows
+
+
+def summarize_bonds(
+    records: list[dict[str, Any]] | None,
+    maps: dict[str, Any],
+    limit: int = 5,
+    *,
+    difficulty: str | None = ULTIMATE_DIFFICULTY,
+) -> list[dict[str, Any]]:
+    """Rank the bonds a player actually stacked, by games played.
+
+    Args:
+        records: Raw history records, newest first.
+        maps: Indexed resource tables from :func:`build_maps`.
+        limit: How many bonds to keep.
+        difficulty: Only count games of this tier; defaults to 终极模拟.
+
+    Returns:
+        Rows with ``name``, ``icon``, ``games``, ``max_layer`` and ``share``.
+    """
+    stats: dict[str, dict[str, Any]] = {}
+    for record in _only_difficulty(records, difficulty):
+        seen: set[str] = set()
+        for bond in record.get("bondInfo") or []:
+            bond_id = str(bond.get("bondId") or "")
+            layer = _safe_int(bond.get("layer"))
+            if not bond_id or bond_id in seen or layer <= 0:
+                continue
+            seen.add(bond_id)
+            raw = maps["bonds"].get(bond_id, {})
+            item = stats.setdefault(
+                bond_id,
+                {
+                    "name": str(raw.get("name") or bond_id),
+                    "icon": str(raw.get("iconUrl") or ""),
+                    "games": 0,
+                    "max_layer": 0,
+                },
+            )
+            item["games"] += 1
+            item["max_layer"] = max(item["max_layer"], layer)
+    ordered = sorted(
+        stats.values(), key=lambda item: (-item["games"], -item["max_layer"])
+    )[:limit]
+    top = max((item["games"] for item in ordered), default=0)
+    for item in ordered:
+        item["share"] = round(item["games"] / top * 100, 1) if top else 0.0
+    return ordered
+
+
+def summarize_strategies(
+    records: list[dict[str, Any]] | None,
+    maps: dict[str, Any],
+    limit: int = 6,
+    *,
+    difficulty: str | None = ULTIMATE_DIFFICULTY,
+) -> list[dict[str, Any]]:
+    """Rank the strategies (``bandId``) a player used, with win rates.
+
+    Args:
+        records: Raw history records, newest first.
+        maps: Indexed resource tables from :func:`build_maps`.
+        limit: How many strategies to keep.
+        difficulty: Only count games of this tier; defaults to 终极模拟.
+
+    Returns:
+        Rows with ``name``, ``initiator``, ``icon``, ``games``, ``wins``,
+        ``rate`` and ``tone``.
+    """
+    stats: dict[str, dict[str, Any]] = {}
+    for record in _only_difficulty(records, difficulty):
+        band_id = str(record.get("bandId") or "")
+        if not band_id:
+            continue
+        raw = maps["bands"].get(band_id, {})
+        item = stats.setdefault(
+            band_id,
+            {
+                "name": str(raw.get("name") or band_id),
+                "initiator": str(raw.get("initiatorName") or ""),
+                "icon": str(
+                    raw.get("iconUrl") or raw.get("initiatorIconUrl") or ""
+                ),
+                "games": 0,
+                "wins": 0,
+            },
+        )
+        item["games"] += 1
+        if _safe_int(record.get("completeState")) == 1:
+            item["wins"] += 1
+    ordered = sorted(
+        stats.values(), key=lambda item: (-item["games"], -item["wins"])
+    )[:limit]
+    for item in ordered:
+        item["rate"] = _percent(item["wins"], item["games"])
+        item["tone"] = (
+            "good" if item["rate"] >= 70 else ("bad" if item["rate"] < 50 else "mid")
+        )
+    return ordered
+
+
+def recent_layer_series(
+    records: list[dict[str, Any]] | None,
+    maps: dict[str, Any],
+    limit: int = 10,
+    *,
+    width: int = 812,
+    height: int = 170,
+    pad_left: int = 26,
+    pad_right: int = 26,
+    pad_top: int = 26,
+    pad_bottom: int = 34,
+    difficulty: str | None = ULTIMATE_DIFFICULTY,
+) -> list[dict[str, Any]]:
+    """Build the "last N games" total-layer series, oldest first.
+
+    A game's total is the sum of every bond layer it stacked, which is the
+    number the in-game overlay shows next to the stack. Each point also carries
+    its pixel position inside the plot so the template can draw the polyline and
+    absolutely position the labels.
+
+    Args:
+        records: Raw history records, newest first.
+        maps: Indexed resource tables from :func:`build_maps`.
+        limit: How many games to keep.
+        width: Plot width in pixels.
+        height: Plot height in pixels.
+        pad_left: Left inner padding.
+        pad_right: Right inner padding.
+        pad_top: Top inner padding.
+        pad_bottom: Bottom inner padding.
+
+    Returns:
+        Points with ``value`` (the lead bond's layer), ``bond_name``,
+        ``success``, ``main_icon``, ``ratio``, ``x``, ``y`` and ``bonds``.
+    """
+    picked = _only_difficulty(records, difficulty)[: max(0, limit)]
+    series = []
+    for record in reversed(picked):
+        bonds = _bond_layers(record, maps)
+        main = bonds[0] if bonds else {"name": "", "icon": "", "layer": 0}
+        series.append(
+            {
+                # 折线只画这一局层数最高的那个盟约，不再把所有盟约相加。
+                "value": int(main["layer"]),
+                "bond_name": main["name"],
+                "success": _safe_int(record.get("completeState")) == 1,
+                "main_name": main["name"],
+                "main_icon": main["icon"],
+                "bonds": bonds[:3],
+            }
+        )
+    top = max((point["value"] for point in series), default=0)
+    count = len(series)
+    span = max(1, width - pad_left - pad_right)
+    plot_h = max(1, height - pad_top - pad_bottom)
+    for index, point in enumerate(series):
+        point["ratio"] = (point["value"] / top) if top else 0.0
+        if count == 1:
+            point["x"] = pad_left + span / 2
+        else:
+            point["x"] = pad_left + span * index / (count - 1)
+        point["y"] = pad_top + plot_h * (1 - point["ratio"])
+        point["x"] = round(point["x"], 1)
+        point["y"] = round(point["y"], 1)
+        point["label_x"] = round(point["x"], 1)
+        point["label_y"] = round(point["y"] - 20, 1)
+        point["icon_y"] = round(point["y"] + 9, 1)
+    return series
+
+
+def game_bond_rows(
+    records: list[dict[str, Any]] | None,
+    maps: dict[str, Any],
+    *,
+    difficulty: str | None = ULTIMATE_DIFFICULTY,
+) -> list[dict[str, Any]]:
+    """Flatten one role's games into per-game bond rows.
+
+    Each row keeps every stacked bond of that single game, so a ranking can be
+    built for one bond alone (``/ark维多利亚排行榜``) without adding bonds
+    together, and without collapsing a player's several games into one entry.
+
+    Args:
+        records: Raw history records, newest first.
+        maps: Indexed resource tables from :func:`build_maps`.
+        difficulty: Only keep games of this tier; defaults to 终极模拟.
+
+    Returns:
+        Rows with ``bonds`` (every stacked bond), ``strategy``,
+        ``strategy_icon``, ``success``, ``start`` and ``ts``.
+    """
+    rows: list[dict[str, Any]] = []
+    for record in _only_difficulty(records, difficulty):
+        bonds = _bond_layers(record, maps)
+        if not bonds:
+            continue
+        band = maps["bands"].get(str(record.get("bandId") or ""), {})
+        rows.append(
+            {
+                "bonds": bonds,
+                "strategy": str(band.get("name") or ""),
+                "strategy_icon": str(band.get("iconUrl") or ""),
+                "success": _safe_int(record.get("completeState")) == 1,
+                "start": format_ts(record.get("gameStartTs")),
+                "ts": _safe_int(record.get("gameStartTs")),
+            }
+        )
+    return rows
+
+
+def best_bond_game(
+    records: list[dict[str, Any]] | None,
+    maps: dict[str, Any],
+    *,
+    difficulty: str | None = ULTIMATE_DIFFICULTY,
+) -> dict[str, Any] | None:
+    """Pick one role's highest total-layer game and its lead bond.
+
+    Args:
+        records: Raw history records, newest first.
+        maps: Indexed resource tables from :func:`build_maps`.
+        difficulty: Only consider games of this tier; defaults to 终极模拟.
+
+    Returns:
+        The best game's ``total``, ``main`` bond, top three ``bonds`` and the
+        run metadata, or ``None`` when no record stacked a layer.
+    """
+    best: dict[str, Any] | None = None
+    for record in _only_difficulty(records, difficulty):
+        if not isinstance(record, dict):
+            continue
+        bonds = _bond_layers(record, maps)
+        total = sum(bond["layer"] for bond in bonds)
+        if not bonds or (best is not None and total <= best["total"]):
+            continue
+        band = maps["bands"].get(str(record.get("bandId") or ""), {})
+        best = {
+            "total": total,
+            "main": bonds[0],
+            "bonds": bonds[:3],
+            "success": _safe_int(record.get("completeState")) == 1,
+            "strategy": str(band.get("name") or ""),
+            "strategy_icon": str(band.get("iconUrl") or ""),
+            "mode": mode_label(record.get("modeType")),
+            "difficulty": difficulty_label(record.get("modeDifficulty")),
+            "start": format_ts(record.get("gameStartTs")),
+        }
+    return best
+
+
+class GarrisonClient:
+    """Fetches garrison resource and history through a ``SklandClient``."""
+
+    def __init__(self, skland: SklandClient) -> None:
+        """Initialize the client.
+
+        Args:
+            skland: Shared Skland client used for the signed requests.
+        """
+        self.skland = skland
+
+    async def fetch(
+        self, cred: Credential, uid: str
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Fetch the guide resource and the role's recent history.
+
+        Args:
+            cred: Skland credential pair.
+            uid: Role uid.
+
+        Returns:
+            Pair of the guide ``resource`` payload and the history ``records``.
+
+        Raises:
+            GarrisonError: When the guide reports no active season.
+            SklandError: When a signed request fails.
+        """
+        resource = await self.skland.get_garrison_resource(cred)
+        seasons = resource.get("seasons") or []
+        season_id = str(seasons[0].get("seasonId") or "") if seasons else ""
+        if not season_id:
+            raise GarrisonError("未查询到卫戍协议赛季信息")
+        records = await self.skland.get_garrison_history_log(cred, uid, season_id)
+        return resource, records

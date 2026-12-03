@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+{{ base_css | safe }}
+.subtitle { margin-top: 7px; color: var(--muted); font-size: 12px; letter-spacing: 1.2px; }
+.skills { display: flex; flex-direction: column; gap: 14px; margin-top: 4px; }
+.skill { padding: 18px 20px 15px; border: 1px solid var(--line); border-radius: 8px; background: linear-gradient(115deg, var(--theme-soft), transparent 30%), rgba(13, 15, 24, 0.74); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12); }
+.skill.best { border-color: color-mix(in srgb, var(--theme) 58%, transparent); background: linear-gradient(115deg, color-mix(in srgb, var(--theme) 15%, transparent), transparent 46%), rgba(18, 17, 12, 0.8); box-shadow: 0 0 0 1px color-mix(in srgb, var(--theme) 22%, transparent), 0 16px 34px rgba(0, 0, 0, 0.2); }
+.skill-top { display: flex; align-items: center; gap: 12px; }
+.skill-name { font-size: 20px; font-weight: 700; color: var(--text); letter-spacing: .3px; }
+.skill.best .skill-name { color: var(--theme); }
+.badge { flex: none; padding: 2px 10px 3px; border: 1px solid color-mix(in srgb, var(--theme) 58%, transparent); border-radius: 3px; color: var(--theme); font-size: 11px; font-weight: 700; letter-spacing: 2px; line-height: 1; }
+.metrics { display: grid; grid-template-columns: 1fr 1.25fr 1fr 1.25fr; gap: 14px; margin: 15px 0 13px; text-align: right; }
+.metric-label { color: var(--muted); font-size: 11px; letter-spacing: 1.4px; }
+.metric b { display: block; margin-top: 5px; font-size: 26px; font-weight: 800; line-height: 1; color: var(--text); }
+.metric b small { margin-left: 3px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.skill.best .metric-dps b { color: var(--theme); }
+.detail { padding-top: 10px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 12px; letter-spacing: .4px; }
+</style></head><body><div class="card {{ card_class }}">
+<div class="card-header"><div><div class="section-title">DPS 查询 · 罗德岛终端</div><h1>{{ title }}</h1><div class="subtitle">共 {{ count }} 个技能{% if truncated %} · 仅展示前 {{ shown }} 个{% endif %}</div></div></div>
+<div class="stripes"></div>
+<div class="skills">
+{% for skill in skills %}<div class="skill{% if skill.best %} best{% endif %}">
+<div class="skill-top"><span class="skill-name">{{ skill.label }}</span>{% if skill.best %}<span class="badge">最高</span>{% endif %}</div>
+<div class="metrics">
+<div class="metric metric-dps"><div class="metric-label">DPS</div><b>{{ skill.dps }}</b></div>
+<div class="metric"><div class="metric-label">DPS 排名</div><b>{{ skill.dps_rank }}<small>/ {{ skill.dps_rank_total }}</small></b></div>
+<div class="metric"><div class="metric-label">总伤</div><b>{{ skill.total }}</b></div>
+<div class="metric"><div class="metric-label">总伤排名</div><b>{{ skill.total_rank }}<small>{% if skill.total_rank_total %} / {{ skill.total_rank_total }}{% endif %}</small></b></div>
+</div>
+<div class="detail">{{ skill.detail }}</div>
+</div>{% endfor %}
+</div>
+{% if stale %}<div class="empty">当前显示的是过期缓存（站点刷新失败），请留意数据时间。</div>{% endif %}
+<div class="card-footer"><span>标准计算条件 · ark-dps.com · 数据 {{ updated }}</span><span class="serial">RI-DPS-003</span></div>
+</div></body></html>

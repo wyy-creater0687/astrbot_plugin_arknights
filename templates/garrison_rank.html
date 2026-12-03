@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      {{ base_css | safe }}
+
+      .card.t-garrison-rank {
+        --theme: #ffc857;
+        --theme-2: #58d5e8;
+        --theme-soft: rgba(255, 200, 87, 0.1);
+        width: 900px;
+        padding: 34px 38px 24px;
+        background-image: linear-gradient(165deg, #151824 0%, #0b0d14 72%);
+      }
+      .card.t-garrison-rank::after {
+        display: none;
+      }
+
+      .gr-top {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+      .gr-title {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 34px;
+        font-weight: 800;
+        letter-spacing: 2px;
+      }
+      .gr-title::before {
+        content: "";
+        width: 6px;
+        height: 32px;
+        border-radius: 3px;
+        background: linear-gradient(180deg, var(--theme), var(--theme-2));
+        box-shadow: 0 0 14px color-mix(in srgb, var(--theme) 60%, transparent);
+      }
+      .gr-sub {
+        margin-bottom: 22px;
+        font-size: 13px;
+        color: var(--label);
+      }
+
+      .gr-head,
+      .gr-row {
+        display: grid;
+        grid-template-columns: 64px minmax(0, 1fr) 100px;
+        align-items: center;
+        gap: 14px;
+      }
+      .gr-head {
+        padding: 0 12px 8px;
+        font-size: 12px;
+        color: var(--muted);
+        border-bottom: 1px solid var(--line);
+      }
+      .gr-head span:nth-child(3) {
+        text-align: right;
+      }
+
+      .gr-row {
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .gr-row:last-child {
+        border-bottom: 0;
+      }
+      .gr-row.is-me {
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--theme) 9%, transparent);
+      }
+      .gr-rank {
+        font-size: 18px;
+        font-weight: 800;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .gr-row:nth-child(2) .gr-rank,
+      .gr-row:nth-child(3) .gr-rank,
+      .gr-row:nth-child(4) .gr-rank {
+        color: var(--theme);
+      }
+      .gr-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .gr-meta {
+        margin-top: 3px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .gr-trophy {
+        text-align: right;
+        font-size: 22px;
+        font-weight: 800;
+        color: var(--theme);
+        font-variant-numeric: tabular-nums;
+      }
+      .gr-trophy small {
+        margin-left: 5px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+
+      .gr-foot {
+        margin-top: 16px;
+        padding-top: 14px;
+        border-top: 1px solid var(--line);
+        font-size: 12px;
+        line-height: 1.7;
+        color: var(--label);
+      }
+      .gr-empty {
+        padding: 30px 4px;
+        text-align: center;
+        font-size: 14px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card t-garrison-rank">
+      <div class="gr-top">
+        <div class="gr-title">{{ rank.title }}</div>
+      </div>
+      <div class="gr-sub">
+        {{ rank.subtitle }}
+      </div>
+
+      {% if rank.entries %}
+      <div class="gr-head">
+        <span>名次</span>
+        <span>角色</span>
+        <span>奖杯</span>
+      </div>
+        {% for row in rank.entries %}
+        <div class="gr-row{% if row.is_me %} is-me{% endif %}">
+          <div class="gr-rank">#{{ row.rank }}</div>
+          <div>
+            <div class="gr-name">{{ row.name }}</div>
+            <div class="gr-meta">uid {{ row.uid }} · {{ row.records }} 场记录</div>
+          </div>
+          <div class="gr-trophy">{{ row.trophy }}</div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="gr-empty">没有查询到可排名的绑定角色</div>
+      {% endif %}
+
+      <div class="gr-foot">
+        数据来源：森空岛卫戍协议接口 · 取每个绑定角色历史记录中的最高奖杯
+      </div>
+    </div>
+  </body>
+</html>

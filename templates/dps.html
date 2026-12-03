@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+{{ base_css | safe }}
+.metrics { display:flex; gap:18px; margin:24px 0; }
+.metric { flex:1; padding:20px; border:1px solid var(--line); border-radius:8px; }
+.metric b { display:block; font-size:40px; color:var(--theme); margin-top:8px; }
+.details { display:grid; grid-template-columns:1fr 1fr; gap:0 28px; }
+</style></head><body><div class="card {{ card_class }}">
+<div class="card-header"><div><div class="section-title">DPS 查询 · 罗德岛终端</div><h1>{{ title }}</h1></div></div>
+<div class="stripes"></div>
+<div class="metrics">{% for key in ['DPS','总伤','质量'] %}<div class="metric"><span class="row-label">{{ key }}</span><b>{{ dps[key] }}</b></div>{% endfor %}</div>
+<div class="panel details"><div class="row"><span class="row-label">DPS 排名</span><span class="row-value">{{ dps['DPS排名'] }} / {{ total }}</span></div>
+<div class="row"><span class="row-label">总伤排名</span><span class="row-value">{{ total_rank }}</span></div>
+{% for key in ['持续','初动','回转','部署费用','DPH','攻击间隔','目标数','职业','上线时间'] %}<div class="row"><span class="row-label">{{ key }}</span><span class="row-value">{{ dps[key] }}</span></div>{% endfor %}</div>
+{% if stale %}<div class="empty">缓存数据已过期，请留意数据时间</div>{% endif %}
+<div class="card-footer">标准计算条件 · ark-dps.com · 数据 {{ updated }}</div>
+</div></body></html>

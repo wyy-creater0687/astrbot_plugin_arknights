@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      {{ base_css | safe }}
+
+      .card.t-garrison-note {
+        --theme: #ff718f;
+        --theme-2: #58d5e8;
+        --theme-soft: rgba(255, 113, 143, 0.12);
+        width: 900px;
+        padding: 34px 38px 24px;
+        background-image: linear-gradient(165deg, #151824 0%, #0b0d14 72%);
+      }
+      .card.t-garrison-note::after {
+        display: none;
+      }
+
+      .gn-top {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        margin-bottom: 20px;
+      }
+      .gn-title {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 34px;
+        font-weight: 800;
+        letter-spacing: 2px;
+      }
+      .gn-title::before,
+      .gn-section h2::before {
+        content: "";
+        display: block;
+        width: 6px;
+        height: 32px;
+        border-radius: 3px;
+        background: linear-gradient(180deg, var(--theme), var(--theme-2));
+        box-shadow: 0 0 14px color-mix(in srgb, var(--theme) 60%, transparent);
+      }
+      .gn-season {
+        font-size: 13px;
+        color: var(--label);
+        letter-spacing: 1px;
+      }
+
+      .gn-user {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 14px 18px;
+        margin-bottom: 18px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel-alt);
+      }
+      .gn-avatar {
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        border: 2px solid var(--line-strong);
+        object-fit: cover;
+        flex: none;
+      }
+      .gn-name {
+        font-size: 20px;
+        font-weight: 700;
+      }
+      .gn-sub {
+        margin-top: 3px;
+        font-size: 12px;
+        color: var(--label);
+      }
+      .gn-secretary {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 13px;
+        color: var(--label);
+      }
+      .gn-secretary b {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .gn-stats {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 14px;
+        margin-bottom: 20px;
+      }
+      .gn-stat {
+        padding: 16px 18px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel-alt);
+      }
+      .gn-stat .gn-k {
+        font-size: 13px;
+        color: var(--label);
+        margin-bottom: 8px;
+      }
+      .gn-stat .gn-v {
+        font-size: 38px;
+        line-height: 1;
+        font-weight: 800;
+        color: var(--theme);
+      }
+      .gn-stat .gn-v em {
+        margin-left: 5px;
+        font-size: 14px;
+        font-style: normal;
+        font-weight: 500;
+        color: var(--label);
+      }
+      .gn-stat .gn-extra {
+        margin-top: 8px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .gn-caption {
+        margin-top: 7px;
+        font-size: 11px;
+        line-height: 1.45;
+        color: var(--muted);
+      }
+
+      .gn-section {
+        margin-bottom: 18px;
+      }
+      .gn-section h2 {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 12px;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      .gn-section h2::before {
+        height: 22px;
+        width: 5px;
+      }
+      .gn-row {
+        display: grid;
+        grid-template-columns: 120px minmax(0, 1fr) 160px;
+        align-items: center;
+        gap: 14px;
+        padding: 10px 4px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .gn-row:last-child {
+        border-bottom: 0;
+      }
+      .gn-row .gn-label {
+        font-size: 14px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .gn-track {
+        height: 10px;
+        border-radius: 6px;
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .gn-fill {
+        height: 100%;
+        border-radius: 6px;
+        background: linear-gradient(90deg, var(--theme), var(--theme-2));
+      }
+      .gn-value {
+        display: grid;
+        grid-template-columns: 84px 64px;
+        column-gap: 12px;
+        justify-content: end;
+        align-items: center;
+        font-size: 13px;
+        color: var(--label);
+        font-variant-numeric: tabular-nums;
+      }
+      .gn-value span,
+      .gn-value b {
+        text-align: right;
+      }
+      .gn-value b {
+        color: var(--theme);
+        font-weight: 700;
+      }
+
+      .gn-foot {
+        display: flex;
+        justify-content: space-between;
+        gap: 20px;
+        margin-top: 8px;
+        padding-top: 14px;
+        border-top: 1px solid var(--line);
+        font-size: 12px;
+        line-height: 1.7;
+        color: var(--label);
+      }
+      .gn-foot .gn-right {
+        text-align: right;
+        color: var(--muted);
+      }
+      .gn-empty {
+        padding: 14px 4px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      /* ── 常用盟约 / 常用策略 / 近 10 局总层 ─────────── */
+      .gn-section h2 .gn-hint {
+        margin-left: 2px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .gn-section h2 .gn-legend {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .gn-legend i {
+        width: 10px;
+        height: 3px;
+        border-radius: 2px;
+        display: inline-block;
+      }
+      .gn-legend i.ok {
+        background: #35d39a;
+      }
+      .gn-legend i.bad {
+        background: var(--danger);
+        margin-left: 8px;
+      }
+
+      .gn-bonds {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .gn-bond {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 16px 8px 12px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--panel-alt);
+      }
+      .gn-ring {
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        border: 1px solid color-mix(in srgb, var(--theme-2) 55%, transparent);
+        box-shadow: 0 0 16px color-mix(in srgb, var(--theme-2) 22%, transparent);
+        margin-bottom: 10px;
+      }
+      .gn-ring img {
+        width: 34px;
+        height: 34px;
+        object-fit: contain;
+      }
+      .gn-bn {
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .gn-bg {
+        margin-top: 5px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .gn-bm {
+        margin-top: 2px;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--theme-2);
+      }
+
+      .gn-strats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .gn-strat {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel-alt);
+      }
+      .gn-si {
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        flex: none;
+      }
+      .gn-sbody {
+        min-width: 0;
+      }
+      .gn-sn {
+        font-size: 13px;
+        font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .gn-sx {
+        margin-top: 2px;
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .gn-sr {
+        margin-left: auto;
+        text-align: right;
+        flex: none;
+      }
+      .gn-sg {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .gn-sw {
+        margin-top: 3px;
+        font-size: 12px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+      .gn-sw.good {
+        color: #35d39a;
+      }
+      .gn-sw.bad {
+        color: var(--danger);
+      }
+      .gn-sw.mid {
+        color: var(--label);
+      }
+
+      .gn-chart {
+        position: relative;
+        height: 170px;
+        margin-top: 2px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel-alt);
+      }
+      .gn-svg {
+        display: block;
+      }
+      .gn-svg polyline {
+        fill: none;
+        stroke: #35d39a;
+        stroke-width: 2;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+        opacity: 0.85;
+      }
+      .gn-svg line {
+        stroke: rgba(226, 230, 244, 0.08);
+        stroke-width: 1;
+      }
+      .gn-svg circle {
+        fill: #35d39a;
+        stroke: var(--panel-alt);
+        stroke-width: 2;
+      }
+      .gn-pt {
+        position: absolute;
+        transform: translate(-50%, -100%);
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+      .gn-pi {
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        transform: translateX(-50%);
+        opacity: 0.9;
+      }
+      .gn-bars {
+        position: relative;
+        height: 5px;
+        margin: -16px 0 0;
+      }
+      .gn-bar {
+        position: absolute;
+        top: 0;
+        width: 56px;
+        height: 5px;
+        border-radius: 3px;
+        transform: translateX(-50%);
+      }
+      .gn-bar.ok {
+        background: #35d39a;
+      }
+      .gn-bar.bad {
+        background: var(--danger);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card t-garrison-note">
+      <div class="gn-top">
+        <div class="gn-title">卫戍便签</div>
+        <div class="gn-season">
+          {{ note.season_name or '卫戍协议' }} · {{ note.version }}
+          {% if note.phase_name %}· {{ note.phase_name }}{% endif %}
+        </div>
+      </div>
+
+      <div class="gn-user">
+        {% if note.user.avatar %}
+        <img class="gn-avatar" src="{{ note.user.avatar }}" alt="" />
+        {% endif %}
+        <div>
+          <div class="gn-name">{{ note.user.name or '—' }}</div>
+          <div class="gn-sub">uid {{ note.user.uid }} · Lv{{ note.user.level }}</div>
+        </div>
+        {% if note.user.secretary_name %}
+        <div class="gn-secretary">助理 <b>{{ note.user.secretary_name }}</b></div>
+        {% endif %}
+      </div>
+
+      <div class="gn-stats">
+        <div class="gn-stat">
+          <div class="gn-k">总场数</div>
+          <div class="gn-v">{{ note.total_display }}<em>场</em></div>
+          {% if note.total >= 100 %}
+          <div class="gn-caption">森空岛接口只记录最近 100 场</div>
+          {% endif %}
+        </div>
+        <div class="gn-stat">
+          <div class="gn-k">通关</div>
+          <div class="gn-v">{{ note.pass }}<em>次 · {{ '%.1f'|format(note.pass_rate) }}%</em></div>
+        </div>
+        <div class="gn-stat">
+          <div class="gn-k">奖杯</div>
+          <div class="gn-v">{{ note.trophy }}</div>
+        </div>
+        <div class="gn-stat">
+          <div class="gn-k">最佳记录</div>
+          <div class="gn-v">{{ note.best_level }}<em>{{ note.best_label }}</em></div>
+        </div>
+      </div>
+
+      <section class="gn-section">
+        <h2>各难度通关</h2>
+        {% if note.difficulties %}
+          {% for row in note.difficulties %}
+          <div class="gn-row">
+            <span class="gn-label">{{ row.label }}</span>
+            <div class="gn-track"><div class="gn-fill" style="width: {{ row.bar }}%"></div></div>
+            <div class="gn-value">
+              <span>{{ row.pass }} / {{ row.total }}</span>
+              <b>{{ '%.1f'|format(row.rate) }}%</b>
+            </div>
+          </div>
+          {% endfor %}
+        {% else %}
+          <div class="gn-empty">暂无难度记录</div>
+        {% endif %}
+      </section>
+
+      <section class="gn-section">
+        <h2>模式分布</h2>
+        {% if note.modes %}
+          {% for row in note.modes %}
+          <div class="gn-row">
+            <span class="gn-label">{{ row.label }}</span>
+            <div class="gn-track"><div class="gn-fill" style="width: {{ row.bar }}%"></div></div>
+            <div class="gn-value">
+              <span>{{ row.pass }} / {{ row.total }}</span>
+              <b>{{ '%.1f'|format(row.rate) }}%</b>
+            </div>
+          </div>
+          {% endfor %}
+        {% else %}
+          <div class="gn-empty">暂无模式记录</div>
+        {% endif %}
+      </section>
+
+      <section class="gn-section">
+        <h2>常用盟约 <span class="gn-hint">近 {{ note.total_display }} 局 · 仅终极模拟</span></h2>
+        {% if note.common_bonds %}
+        <div class="gn-bonds">
+          {% for row in note.common_bonds %}
+          <div class="gn-bond">
+            <div class="gn-ring">
+              {% if row.icon %}<img src="{{ row.icon }}" alt="" />{% endif %}
+            </div>
+            <div class="gn-bn">{{ row.name }}</div>
+            <div class="gn-bg">{{ row.games }} 场</div>
+            <div class="gn-bm">最高 {{ row.max_layer }}</div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="gn-empty">暂无缘约记录</div>
+        {% endif %}
+      </section>
+
+      <section class="gn-section">
+        <h2>常用策略 <span class="gn-hint">近 {{ note.total_display }} 局 · 仅终极模拟</span></h2>
+        {% if note.common_strategies %}
+        <div class="gn-strats">
+          {% for row in note.common_strategies %}
+          <div class="gn-strat">
+            {% if row.icon %}<img class="gn-si" src="{{ row.icon }}" alt="" />{% endif %}
+            <div class="gn-sbody">
+              <div class="gn-sn">{{ row.name }}</div>
+              {% if row.initiator and row.initiator != row.name %}
+              <div class="gn-sx">{{ row.initiator }}</div>
+              {% endif %}
+            </div>
+            <div class="gn-sr">
+              <div class="gn-sg">使用 {{ row.games }} 场</div>
+              <div class="gn-sw {{ row.tone }}">{{ '%.0f'|format(row.rate) }}% 胜率</div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="gn-empty">暂无策略记录</div>
+        {% endif %}
+      </section>
+
+      <section class="gn-section">
+        <h2>
+          近 {{ note.recent_layers|length }} 局最高盟约
+          <span class="gn-hint">仅终极模拟 · 点高=该局层数最高的盟约，下方色条为结果</span>
+          <span class="gn-legend"><i class="ok"></i>完成<i class="bad"></i>中断</span>
+        </h2>
+        {% if note.recent_layers %}
+        <div class="gn-chart">
+          <svg class="gn-svg" viewBox="0 0 812 170" width="812" height="170">
+            <line x1="26" y1="{{ note.recent_layers[-1].y }}" x2="786" y2="{{ note.recent_layers[-1].y }}" />
+            <polyline points="{% for p in note.recent_layers %}{{ p.x }},{{ p.y }} {% endfor %}" />
+            {% for p in note.recent_layers %}
+            <circle cx="{{ p.x }}" cy="{{ p.y }}" r="4" />
+            {% endfor %}
+          </svg>
+          {% for p in note.recent_layers %}
+          <div class="gn-pt" style="left: {{ p.x }}px; top: {{ p.label_y }}px">{{ p.value }}</div>
+          {% if p.main_icon %}
+          <img class="gn-pi" style="left: {{ p.x }}px; top: {{ p.icon_y }}px" src="{{ p.main_icon }}" alt="" />
+          {% endif %}
+          {% endfor %}
+        </div>
+        <div class="gn-bars">
+          {% for p in note.recent_layers %}
+          <span class="gn-bar {{ 'ok' if p.success else 'bad' }}" style="left: {{ p.x }}px"></span>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="gn-empty">暂无对局记录</div>
+        {% endif %}
+      </section>
+
+      <div class="gn-foot">
+        <div>
+          累计击杀 {{ note.kills }} · 累计花费 {{ note.coins }} 金币<br />
+          记录区间 {{ note.start }} ~ {{ note.end }}
+        </div>
+        <div class="gn-right">
+          数据来源：森空岛卫戍协议接口<br />
+          {% if note.total >= 100 %}
+          共 {{ note.total }} 条记录（接口只提供最近 100 场）
+          {% else %}
+          共 {{ note.total }} 条记录（接口提供的全部）
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

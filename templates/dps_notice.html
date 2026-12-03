@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+{{ base_css | safe }}
+.notice { font-size: 15px; color: var(--label); line-height: 1.7; letter-spacing: .2px; }
+.hint { margin-top: 16px; padding: 11px 14px; border-left: 2px solid color-mix(in srgb, var(--theme) 46%, transparent); background: rgba(255, 255, 255, 0.02); color: var(--label); font-size: 13px; line-height: 1.65; }
+</style></head><body><div class="card {{ card_class }}">
+<div class="card-header"><div><div class="section-title">DPS 查询 · 罗德岛终端</div><h1>{{ title }}</h1></div></div>
+<div class="stripes"></div>
+{% if message %}<div class="panel"><div class="notice">{{ message }}</div></div>{% endif %}
+{% if hint %}<div class="hint">{{ hint }}</div>{% endif %}
+{% if stale %}<div class="empty">当前显示的是过期缓存（站点刷新失败），请留意数据时间。</div>{% endif %}
+<div class="card-footer"><span>标准计算条件 · ark-dps.com{% if updated %} · 数据 {{ updated }}{% endif %}</span><span class="serial">RI-DPS-002</span></div>
+</div></body></html>
