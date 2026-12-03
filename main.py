@@ -91,7 +91,7 @@ from .core.skland import SignInResult, SklandClient, SklandError, UserBinding
 from .core.store import Store
 
 PLUGIN_NAME = "astrbot_plugin_arknights"
-PLUGIN_VERSION = "1.1.2"
+PLUGIN_VERSION = "1.1.3"
 
 # 插件仓库（自建定制版）。国内直连 GitHub 常常超时，所以网页访问走 gh-proxy
 # 镜像节点，源码包直链走 ghfast（该节点只代理 raw/archive，不代理仓库网页）。
@@ -109,6 +109,9 @@ RANK_CACHE_VERSION = 5
 # 主盟约叠层榜默认展示前 10 名；`ark<盟约>排行榜 20` 可以放宽，上限防止出图爆炸。
 BOND_RANK_DEFAULT = 10
 BOND_RANK_MAX = 50
+# 盟约榜的缓存有效期。原来跟奖杯榜共用 6 小时缓存，用户刚打完一局高层数要等
+# 很久才上榜，会以为自己的成绩根本没被统计到；这里单独压到 15 分钟。
+BOND_RANK_CACHE_TTL = 15 * 60
 
 # How often the health watchdog probes the self-hosted service, and how many
 # consecutive bad observations it takes to raise an alert. The service writes
@@ -210,7 +213,7 @@ ark卫戍便签          卫戍协议统计便签（出图）
 ark卫戍总排名        所有绑定角色的卫戍奖杯排行（出图）
 ark卫戍群排名        本群成员的卫戍奖杯排行（出图）
 连胜榜              卫戍协议连胜榜：@机器人说「连胜榜」即可，只算终极模拟，赢一把 +1，断一把归零
-ark<盟约>排行榜 [数量]  单个盟约的叠层排行，写「排行榜/排行/榜」都行，默认前 10（出图）
+ark<盟约>排行榜 [数量]  单个盟约的叠层排行，写「排行榜/排行/榜」都行，默认前 10，结尾加「刷新」强制重采（出图）
 
 【官方公告】
 ark公告              公告列表（`ark公告 <编号>` 看正文）
@@ -296,7 +299,7 @@ HELP_SECTIONS = [
             {"cmd": "连胜榜", "desc": "卫戍协议连胜榜，@机器人直接说「连胜榜」；只算终极模拟，赢一把 +1，断一把归零（出图）"},
             {
                 "cmd": "ark<盟约>排行榜 [数量]",
-                "desc": "单个盟约的叠层排行，默认前 10；写「排行榜 / 排行 / 榜」都行，如 迅捷排行 20（出图）",
+                "desc": "单个盟约的叠层排行，默认前 10；写「排行榜 / 排行 / 榜」都行，如 迅捷排行 20，结尾加「刷新」强制重采（出图）",
             },
         ],
     },
@@ -2876,7 +2879,10 @@ class ArknightsPlugin(Star):
         return "未知操作，支持 set（改成多少）/ toggle（改回来）/ list（看当前）。"
 
     async def _collect_garrison_rank(
-        self, force: bool = False, owner_keys: set[str] | None = None
+        self,
+        force: bool = False,
+        owner_keys: set[str] | None = None,
+        ttl: int | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Collect trophy totals for stored Arknights bindings.
 
@@ -2885,13 +2891,16 @@ class ArknightsPlugin(Star):
             owner_keys: When given, only bindings owned by these store keys
                 (QQ numbers / openids) are considered — this is how the group
                 ranking narrows the pool to the current group.
+            ttl: Cache lifetime in seconds; defaults to six hours. The bond
+                ranking passes a short TTL so a game played minutes ago still
+                shows up on its board.
 
         Returns:
             Ordered rows and the refresh timestamp.
         """
         cache = self._load_garrison_rank()
         now = int(time.time())
-        ttl = 6 * 3600
+        ttl = int(ttl if ttl is not None else 6 * 3600)
         rows: dict[str, dict[str, Any]] = {}
         stale: dict[str, dict[str, Any]] = {}
         for uid, row in cache.items():
@@ -3587,7 +3596,10 @@ class ArknightsPlugin(Star):
         """
         if not event.is_at_or_wake_command:
             return
-        text = event.get_message_str().strip()
+        raw_text = event.get_message_str().strip()
+        # 结尾加「刷新 / 同步」强制重采，和抽卡分析的习惯一致。
+        force = any(word in raw_text for word in ("刷新", "同步"))
+        text = re.sub(r"\s*(刷新|同步)\s*$", "", raw_text).strip()
         match = re.search(
             r"(?:ark)?([^\s\[\]@:：/]+?)(?:排行榜|排行|榜)(?:\s*(\d+))?$", text
         )
@@ -3611,7 +3623,18 @@ class ArknightsPlugin(Star):
             yield event.plain_result(
                 "首次生成盟约榜，正在拉取所有绑定角色的战绩，大概十几秒…"
             )
-        rows, updated = await self._collect_garrison_rank()
+        elif force or any(
+            int(time.time()) - int(row.get("updated_at") or 0)
+            >= BOND_RANK_CACHE_TTL
+            for row in cache.values()
+        ):
+            # 战绩是刚打的就要能立刻上榜，这一发会重采，先说一声。
+            yield event.plain_result(
+                "正在刷新最新战绩，最多一分钟；这期间别连发，免得撞上森空岛限流。"
+            )
+        rows, updated = await self._collect_garrison_rank(
+            force=force, ttl=BOND_RANK_CACHE_TTL
+        )
         seen: list[str] = []
         picked: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
         for row in rows:

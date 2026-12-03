@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.2-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.3-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -395,6 +395,13 @@ astrbot_plugin_arknights/
 
 <details>
 <summary>点击展开版本历史</summary>
+
+### 1.1.3 (2026-12-03)
+
+- 🐛 **修复盟约榜「刚打的成绩不显示」**：盟约榜原来和奖杯榜共用 6 小时缓存且不强制刷新，刚打完的一局要等缓存过期才可能上榜——表现很像「一局里有两个主盟约就不进榜」，实际上是数据还没重采
+- ⚡ 盟约榜单独用 **15 分钟**缓存，超时自动重采，并在重采前提示「正在刷新，最多一分钟」
+- ✨ 新增强制刷新：`叙拉古榜 刷新` / `叙拉古排行 同步`，立刻重采再出榜
+- ✅ 帮助（文字 + 卡片）同步标注
 
 ### 1.1.2 (2026-12-03)
 
