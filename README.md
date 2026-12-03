@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.3-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.4-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -395,6 +395,14 @@ astrbot_plugin_arknights/
 
 <details>
 <summary>点击展开版本历史</summary>
+
+### 1.1.4 (2026-12-03)
+
+- ⚡ **出图明显变快**：全量卫戍采集 **≈21s → ≈5s**（62 个绑定，约 310 个请求压到约 63 个）
+- 🔁 凭证缓存 10 分钟、guide resource 一次采集只取一份（所有账号拿到的是同一张表）
+- 🖼 头像改为「缓存里没有才请求」，日常刷新少 60 个请求
+- 🚀 采集并发 2 → 4、抖动收到 0.05–0.2s；请求总量降了五分之四，仍低于风控线
+- 🌐 渲染镜像熔断：`raw.githubusercontent` / `jsdelivr` 连续失败两次停用 10 分钟，单次下载超时 12s → 6s，不再为每张图空等
 
 ### 1.1.3 (2026-12-03)
 

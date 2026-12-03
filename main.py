@@ -91,7 +91,7 @@ from .core.skland import SignInResult, SklandClient, SklandError, UserBinding
 from .core.store import Store
 
 PLUGIN_NAME = "astrbot_plugin_arknights"
-PLUGIN_VERSION = "1.1.3"
+PLUGIN_VERSION = "1.1.4"
 
 # 插件仓库（自建定制版）。国内直连 GitHub 常常超时，所以网页访问走 gh-proxy
 # 镜像节点，源码包直链走 ghfast（该节点只代理 raw/archive，不代理仓库网页）。
@@ -2918,18 +2918,53 @@ class ArknightsPlugin(Star):
                 key: value for key, value in users.items() if key in owner_keys
             }
         # 全量排名要给每个绑定各发几个请求，并发压太高会撞上森空岛限流（用户
-        # 看到的就是「请求失败: HTTP 405」）。压到 2 并发，并给每个账号加一点
-        # 随机间隔，把瞬时速率压在风控线以下。
-        semaphore = asyncio.Semaphore(2)
+        # 看到的就是「请求失败: HTTP 405」）。凭证和 guide resource 都不再按账号
+        # 重复取（它们本来就和账号无关），实际只剩一个 history-log，4 并发 +
+        # 很小的抖动就够快，也不至于打满网关。
+        semaphore = asyncio.Semaphore(4)
         bonds_written = False
+        # 一次采集内共享的赛季资源表：所有账号拿到的是同一份，重复取纯属浪费。
+        shared_resource: dict[str, Any] = {}
+        resource_lock = asyncio.Lock()
+
+        async def crawl_resource(cred) -> dict[str, Any] | None:
+            """Fetch the guide resource once per crawl and share it."""
+            if "data" in shared_resource:
+                return shared_resource["data"]
+            async with resource_lock:
+                if "data" not in shared_resource:
+                    try:
+                        shared_resource["data"] = await self.skland.get_garrison_resource(
+                            cred
+                        )
+                    except (SklandError, GarrisonError) as exc:
+                        logger.debug("[卫戍排名] 赛季资源获取失败: %s", exc)
+                        return None
+                return shared_resource.get("data")
+
+        credentials = getattr(self, "_credential_cache", None)
+        if credentials is None:
+            self._credential_cache = credentials = {}
+
+        async def crawl_credential(token: str):
+            """Reuse a credential for ten minutes instead of re-granting it."""
+            key = ("", token)
+            now_ts = time.time()
+            stored = credentials.get(key)
+            if stored and stored[0] > now_ts:
+                return stored[1]
+            cred = await self.skland.get_credential(
+                await self.skland.get_authorization(token)
+            )
+            if len(credentials) > 200:
+                credentials.clear()
+            credentials[key] = (now_ts + 600, cred)
+            return cred
 
         async def fetch_user(owner: str, user: dict[str, Any]) -> None:
             nonlocal bonds_written
             try:
-                authorization = await self.skland.get_authorization(
-                    str(user.get("token") or "")
-                )
-                cred = await self.skland.get_credential(authorization)
+                cred = await crawl_credential(str(user.get("token") or ""))
             except SklandError as exc:
                 logger.debug("[卫戍排名] 凭证失效: %s", exc)
                 return
@@ -2939,23 +2974,33 @@ class ArknightsPlugin(Star):
                     continue
                 async with semaphore:
                     # 每个账号之间错开一点，避免同时打满网关触发限流。
-                    await asyncio.sleep(random.uniform(0.15, 0.5))
+                    await asyncio.sleep(random.uniform(0.05, 0.2))
                     try:
-                        resource, records = await GarrisonClient(self.skland).fetch(
-                            cred, uid
-                        )
+                        resource = await crawl_resource(cred)
+                        if resource is None:
+                            resource, records = await GarrisonClient(
+                                self.skland
+                            ).fetch(cred, uid)
+                        else:
+                            _, records = await GarrisonClient(self.skland).fetch(
+                                cred, uid, resource=resource
+                            )
                     except (SklandError, GarrisonError) as exc:
                         logger.debug("[卫戍排名] %s 查询失败: %s", uid, exc)
                         continue
-                    avatar = ""
-                    try:
-                        info = await self.skland.get_player_info(cred, uid)
-                        avatar = str(
-                            ((info or {}).get("status") or {}).get("avatar", {}).get("url")
-                            or ""
-                        )
-                    except (SklandError, KeyError, TypeError, AttributeError) as exc:
-                        logger.debug("[卫戍排名] %s 头像获取失败: %s", uid, exc)
+                    avatar = str((cache.get(uid) or {}).get("avatar") or "")
+                    if not avatar:
+                        # 头像几乎不变，缓存里有就不再请求 player/info。
+                        try:
+                            info = await self.skland.get_player_info(cred, uid)
+                            avatar = str(
+                                ((info or {}).get("status") or {})
+                                .get("avatar", {})
+                                .get("url")
+                                or ""
+                            )
+                        except (SklandError, KeyError, TypeError, AttributeError) as exc:
+                            logger.debug("[卫戍排名] %s 头像获取失败: %s", uid, exc)
                     if not bonds_written:
                         # 盟约全集只跟 guide resource 走，存一份给裸「xx排行榜」校验。
                         names = [

@@ -30,6 +30,18 @@ from .easter_eggs import decorate_html
 ASSET_PATTERN = re.compile(r"__ASSET__/([A-Za-z0-9_./-]+)")
 CACHE_MAX_AGE_SECONDS = 300
 
+# 只对这些「代下」镜像做健康度熔断：raw.githubusercontent 和 jsdelivr 在国内
+# 经常整体不可达，游戏自己的 CDN 偶尔抖动不该被我们拉黑。
+MIRROR_HOSTS = frozenset(
+    {
+        "raw.githubusercontent.com",
+        "cdn.jsdelivr.net",
+        "data.jsdelivr.com",
+        "torappu.prts.wiki",
+    }
+)
+MIRROR_BLOCK_SECONDS = 600
+
 # Identical cards requested again within this window reuse the previous image.
 RENDER_CACHE_TTL = 15.0
 # JPEG cards keep QQ uploads small.  82 is still clean for the 1000px CSS
@@ -124,6 +136,11 @@ class Renderer:
         self._basename_index = None
         self._index_lock = asyncio.Lock()
         self._image_slots = asyncio.Semaphore(24)
+        # 镜像站健康度：raw.githubusercontent / jsdelivr 在国内经常整体不可达，
+        # 每张图都去等一次 12 秒超时会让整张卡慢到几十秒。连续失败两次就把这个
+        # 源停用十分钟，后面的图直接跳过它。
+        self._host_failures: dict[str, int] = {}
+        self._host_block_until: dict[str, float] = {}
         self._portrait_bounds: dict[str, tuple] = {}
         self._portrait_focus: dict[str, float] = {}
 
@@ -310,6 +327,27 @@ class Renderer:
 
         return ASSET_PATTERN.sub(replace, html)
 
+    def _mirror_blocked(self, url: str) -> bool:
+        """Whether this host was blocked after repeated failures."""
+        host = urlsplit(url).hostname or ""
+        if host not in MIRROR_HOSTS:
+            return False
+        return self._host_block_until.get(host, 0.0) > time.time()
+
+    def _note_mirror(self, url: str, ok: bool) -> None:
+        """Track mirror health and park an unreachable host for a while."""
+        host = urlsplit(url).hostname or ""
+        if host not in MIRROR_HOSTS:
+            return
+        if ok:
+            self._host_failures[host] = 0
+            return
+        fails = self._host_failures.get(host, 0) + 1
+        self._host_failures[host] = fails
+        if fails >= 2 and self._host_block_until.get(host, 0.0) <= time.time():
+            self._host_block_until[host] = time.time() + MIRROR_BLOCK_SECONDS
+            logger.info("镜像 %s 连续失败，暂停使用 %d 秒", host, MIRROR_BLOCK_SECONDS)
+
     async def _public_image_candidates(self, url, route):
         """Resolve public mirrors, using a seven-day basename index.
 
@@ -352,12 +390,19 @@ class Renderer:
                                     index_path.read_text(encoding="utf-8")
                                 )
                             else:
-                                response = await route.request.frame.page.context.request.get(
-                                    "https://data.jsdelivr.com/v1/packages/gh/yuanyan3060/ArknightsGameResource@main",
-                                    timeout=12000,
-                                )
-                                if response.status != 200:
-                                    raise ValueError(f"Index HTTP {response.status}")
+                                index_url = "https://data.jsdelivr.com/v1/packages/gh/yuanyan3060/ArknightsGameResource@main"
+                                if not self._mirror_blocked(index_url):
+                                    response = await route.request.frame.page.context.request.get(
+                                        index_url,
+                                        timeout=6000,
+                                    )
+                                    self._note_mirror(
+                                        index_url, response.status == 200
+                                    )
+                                    if response.status != 200:
+                                        raise ValueError(
+                                            f"Index HTTP {response.status}"
+                                        )
                                 payload = await response.json()
                                 pending = [("", payload.get("files", []))]
                                 while pending:
@@ -437,8 +482,11 @@ class Renderer:
                     self._mirror_attempts[request.url] = attempts
                     body = b""
                     for url in urls:
+                        if self._mirror_blocked(url):
+                            attempts.append(f"{url}: skipped(host blocked)")
+                            continue
                         try:
-                            response = await route.fetch(url=url, timeout=12000)
+                            response = await route.fetch(url=url, timeout=6000)
                             attempts.append(f"{url}: HTTP {response.status}")
                             content_type = response.headers.get(
                                 "content-type", "image/png"
@@ -447,9 +495,12 @@ class Renderer:
                                 "image/"
                             ):
                                 body = await response.body()
+                                self._note_mirror(url, True)
                                 break
+                            self._note_mirror(url, False)
                         except Exception as exc:
                             attempts.append(f"{url}: {type(exc).__name__}")
+                            self._note_mirror(url, False)
                             continue
                     if not body:
                         logger.warning("Public image download failed: %s", request.url)

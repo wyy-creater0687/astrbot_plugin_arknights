@@ -799,13 +799,19 @@ class GarrisonClient:
         self.skland = skland
 
     async def fetch(
-        self, cred: Credential, uid: str
+        self,
+        cred: Credential,
+        uid: str,
+        resource: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """Fetch the guide resource and the role's recent history.
 
         Args:
             cred: Skland credential pair.
             uid: Role uid.
+            resource: Already-fetched guide resource. The table is identical for
+                every account, so a caller collecting many roles can pass one
+                copy and skip one request per role.
 
         Returns:
             Pair of the guide ``resource`` payload and the history ``records``.
@@ -814,7 +820,8 @@ class GarrisonClient:
             GarrisonError: When the guide reports no active season.
             SklandError: When a signed request fails.
         """
-        resource = await self.skland.get_garrison_resource(cred)
+        if resource is None:
+            resource = await self.skland.get_garrison_resource(cred)
         seasons = resource.get("seasons") or []
         season_id = str(seasons[0].get("seasonId") or "") if seasons else ""
         if not season_id:
