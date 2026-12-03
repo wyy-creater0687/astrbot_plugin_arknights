@@ -1,14 +1,16 @@
+> **2026-12-03 v1.0.0 发布**：版本号由 0.4.6 提升为 **1.0.0**，源码迁移到 [wyy-creater0687/astrbot_plugin_arknights](https://github.com/wyy-creater0687/astrbot_plugin_arknights)；新增 `/ark插件仓库` 指令与帮助条目，直接输出仓库地址、国内镜像节点和源码包直链。
+
 > **2026-11-11 定制版更新**：新增卫戍协议战绩查询——`ark卫戍战绩` 输出最近 **15 局**大长图，`ark卫戍成功` 单独输出最近 **15 局成功**战绩（不足 15 局有多少发多少）；同时调整凭证错误处理：森空岛临时风控/限流不会再自动清除绑定。
 
 > **2026-11-02 定制版更新**：新增干员 DPS / 总伤查询与卡片、PRTS 干员总数和收集进度；优化干员列表、便签渲染及资源镜像，补充签到群通知与回归测试。
 
 > **2026-10-24 定制版更新**：保留已有专精、模组、潜能统计、助理立绘适配、签到补偿与查询优化；新增签到图片通知、随机羽毛笔彩蛋、`/arkmaa` 最新稳定版镜像下载和 `/ark海嗣` 随机动图，文字及图片帮助同步补充说明。彩蛋只在安全空白处随机出现，也可能不出现。
 
-> 最新完整源码（含可选公告服务端）：[下载当前 main 分支源码包](https://github.com/3424280751-lang/astrbot_plugin_arknights/archive/refs/heads/main.zip)。仓库根目录可直接作为 AstrBot 插件安装；服务端为可选组件。仓库内 `astrbot_plugin_arknights-0.4.6-custom.zip` 保留为 2026-10-24 历史备份，不包含本次更新。
+> 最新完整源码（含可选公告服务端）：[下载当前 main 分支源码包](https://github.com/wyy-creater0687/astrbot_plugin_arknights/archive/refs/heads/main.zip)（国内直连不稳时用镜像 `/ark插件仓库` 里给的 ghfast 直链）。仓库根目录可直接作为 AstrBot 插件安装；服务端为可选组件。
 
 > **2026-10-22 更新**：便签新增精二干员、专三技能、总收集模组、三级模组和拥有模组干员统计；干员列表与便签显示技能图标、专精菱形、模组等级徽章和潜能。基础证章（`typeIcon=original`）与未解锁模组不显示、不计数；专三按技能、模组干员按人数去重统计。图片渲染失败时文字回复也包含对应信息。
 
-> **个人维护的 0.4.6 改版**：基于 [Siq5005/astrbot_plugin_arknights](https://github.com/Siq5005/astrbot_plugin_arknights)，保留原作者署名和 MIT 许可证。新增各肉鸽主题的累计节点、通关次数、最高通关难度，以及接口提供的分结局最高难度。旧主题缺失的字段显示“未提供”，不根据近期记录推算累计最高值。
+> **个人维护的 1.0.0 定制版**：基于 [Siq5005/astrbot_plugin_arknights](https://github.com/Siq5005/astrbot_plugin_arknights)，保留原作者署名和 MIT 许可证。新增各肉鸽主题的累计节点、通关次数、最高通关难度，以及接口提供的分结局最高难度。旧主题缺失的字段显示“未提供”，不根据近期记录推算累计最高值。
 
 <div align="center">
 
@@ -19,7 +21,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-0.4.6-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.0.0-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -386,6 +388,13 @@ astrbot_plugin_arknights/
 
 <details>
 <summary>点击展开版本历史</summary>
+
+### 1.0.0 (2026-12-03)
+
+- 🎉 **版本号提升到 1.0.0**：自建定制版的首个正式发布版本，源码托管到 [wyy-creater0687/astrbot_plugin_arknights](https://github.com/wyy-creater0687/astrbot_plugin_arknights)
+- ✨ **新增 `/ark插件仓库`**：一次输出 GitHub 直连地址、gh-proxy 镜像节点和 ghfast 源码包直链，国内不挂梯子也能装
+- ✨ **`/ark帮助` 同步新增一行**：图文两种帮助的「下载与彩蛋」区块都补上了 `/ark插件仓库`
+- 📦 **完整源码入库**：`data/` 下的静态资源（干员名表、卡池表、抽卡元数据、T2I 模板）随仓库一起发布，clone 下来即可直接当插件安装
 
 ### 0.4.6 (2026-10-19)
 

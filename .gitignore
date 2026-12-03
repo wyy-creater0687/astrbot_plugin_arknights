@@ -26,8 +26,13 @@ plugin_data/
 .DS_Store
 
 # Runtime output and dated source backups
-data/
+# data/ 里的静态资源随源码发布；只有 AstrBot 全局配置（含面板密码与平台 token）
+# 继续留在服务器本地，不进入仓库。
+data/cmd_config.json
+*.bak
 *.bak-*
+*.bak_*
+*.zip
 
 # Local build artifacts and dated source backups
 *.zip

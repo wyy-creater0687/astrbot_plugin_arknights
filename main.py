@@ -90,7 +90,14 @@ from .core.skland import SignInResult, SklandClient, SklandError, UserBinding
 from .core.store import Store
 
 PLUGIN_NAME = "astrbot_plugin_arknights"
-PLUGIN_VERSION = "0.4.6"
+PLUGIN_VERSION = "1.0.0"
+
+# 插件仓库（自建定制版）。国内直连 GitHub 常常超时，所以网页访问走 gh-proxy
+# 镜像节点，源码包直链走 ghfast（该节点只代理 raw/archive，不代理仓库网页）。
+REPO_SLUG = "wyy-creater0687/astrbot_plugin_arknights"
+REPO_URL = f"https://github.com/{REPO_SLUG}"
+REPO_MIRROR = f"https://gh-proxy.com/{REPO_URL}"
+REPO_ZIP = f"https://ghfast.top/{REPO_URL}/archive/refs/heads/main.zip"
 
 # 卫戍排名缓存的 schema 版本。v2 起每条记录多存角色头像；v3 起把「叠层最高
 # 一局」换成「每一局终极模拟的盟约明细」（games），供单盟约排行榜逐局排名。
@@ -205,6 +212,7 @@ ark订阅签到 / ark取消订阅签到  群内签到结果通知
 【下载与彩蛋】
 /arkmaa              MAA 最新稳定版 Windows x64 镜像下载
 /ark海嗣             随机发送海嗣动图
+/ark插件仓库         罗德岛终端 GitHub 仓库（附国内镜像节点）
 
 账号凭证仅保存在本机，且不会在任何回复中回显。
 
@@ -218,6 +226,7 @@ HELP_SECTIONS = [
         "items": [
             {"cmd": "/arkmaa", "desc": "MAA 最新稳定版 Windows x64 镜像下载"},
             {"cmd": "/ark海嗣", "desc": "随机发送海嗣动图"},
+            {"cmd": "/ark插件仓库", "desc": "罗德岛终端 GitHub 仓库（附国内镜像节点）"},
         ],
     },
     {
@@ -323,7 +332,9 @@ class ArknightsPlugin(Star):
                 PUBLIC_COMMANDS,
             )
 
-            PUBLIC_COMMANDS.setdefault(PLUGIN_NAME, set()).update({"arkmaa", "ark海嗣"})
+            PUBLIC_COMMANDS.setdefault(PLUGIN_NAME, set()).update(
+                {"arkmaa", "ark海嗣", "ark插件仓库"}
+            )
         except ImportError:
             pass  # The optional deployment policy is not part of upstream AstrBot.
         self._templates_dir = Path(__file__).parent / "templates"
@@ -1286,6 +1297,16 @@ class ArknightsPlugin(Star):
             yield event.plain_result("海嗣动图素材暂时不可用。")
             return
         yield event.image_result(str(random.choice(files)))
+
+    @filter.command("ark插件仓库")
+    async def repo_link(self, event: AstrMessageEvent):
+        """Return the plugin repository with mainland-friendly mirror nodes."""
+        yield event.plain_result(
+            f"罗德岛终端 · 插件仓库（v{PLUGIN_VERSION}）\n"
+            f"GitHub 直连：{REPO_URL}\n"
+            f"镜像节点：{REPO_MIRROR}\n"
+            f"源码包直链：{REPO_ZIP}"
+        )
 
     @filter.command("ark绑定")
     async def bind_by_qr(self, event: AstrMessageEvent):
