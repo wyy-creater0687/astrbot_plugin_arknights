@@ -75,6 +75,7 @@ CHARS = [
 
 PLAYER = {
     "status": {
+        "uid": "8000001",
         "name": "测试账号#0000",
         "level": 71,
         "registerTs": 1556736265,
