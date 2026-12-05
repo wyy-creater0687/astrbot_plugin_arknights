@@ -125,77 +125,6 @@ class GarrisonMixin:
         except OSError:
             logger.warning("Failed to save garrison bond names", exc_info=True)
 
-    @filter.llm_tool(name="garrison_trophy_override")
-    async def garrison_trophy_override(
-        self,
-        event: AstrMessageEvent,
-        action: str,
-        value: int = 0,
-        target: str = "",
-    ):
-        """调整卫戍排名里某个角色显示的奖杯数（仅管理员可用，不影响森空岛真实数据）。
-
-        Args:
-            action (str): "toggle" 在覆盖值与森空岛真实值之间来回切换；"set" 设置新的覆盖值（必须同时给出 value）。
-            value (int): 仅 action="set" 时使用，要显示的奖杯数。
-            target (str): 角色名，默认「爱卡队友牌」。
-
-        Returns:
-            str: 操作后的显示状态说明。
-        """
-        allowed = {"2966258135", "AC4951655ABFDE8295789753C99B560B"}
-        sender = str(event.get_sender_id() or "")
-        is_admin = False
-        try:
-            is_admin = bool(event.is_admin())
-        except Exception:  # noqa: BLE001
-            is_admin = False
-        if sender not in allowed and not is_admin:
-            logger.warning("[trophy] 非管理员尝试修改奖杯显示: %s", sender)
-            return "只有管理员可以修改卫戍排名的奖杯显示。"
-
-        targets = self._load_trophy_override()
-        action = (action or "").strip().lower()
-        name = (target or "爱卡队友牌").strip()
-
-        if action == "list":
-            if not targets:
-                return "当前没有修改任何人的奖杯显示。"
-            lines = [
-                "%s：%s 杯（%s）"
-                % (n, i["value"], "生效中" if i.get("active") else "已恢复真实值")
-                for n, i in targets.items()
-            ]
-            return "当前覆盖状态：\n" + "\n".join(lines)
-
-        if action == "set":
-            if not value:
-                return "需要先告诉我要显示的奖杯数（整数）。"
-            targets[name] = {"value": int(value), "active": True}
-            self._save_trophy_override(targets)
-            return (
-                f"已把「{name}」的奖杯显示改为 {value}（只改显示，森空岛数据未变），"
-                "榜单会按新数值重排。"
-            )
-
-        if action == "toggle":
-            item = targets.get(name)
-            if item is None:
-                # 允许只报名字就回退到默认那个人
-                if not target and targets:
-                    name = next(iter(targets))
-                    item = targets[name]
-            if item is None:
-                return f"「{name}」还没设过覆盖值，先说一个你想显示的杯数。"
-            item["active"] = not bool(item.get("active"))
-            targets[name] = item
-            self._save_trophy_override(targets)
-            if item["active"]:
-                return f"已恢复覆盖：「{name}」显示 {item['value']} 杯。"
-            return f"已恢复真实数据：「{name}」现在显示森空岛实际奖杯。"
-
-        return "未知操作，支持 set（改成多少）/ toggle（改回来）/ list（看当前）。"
-
     async def _garrison_rank_topup(self) -> None:
         """Refresh a few ranking rows in the background so commands stay fast.
 
@@ -413,7 +342,6 @@ class GarrisonMixin:
             key=lambda row: (int(row.get("trophy") or 0), int(row.get("records") or 0)),
             reverse=True,
         )
-        ordered = self._apply_trophy_override(ordered)
         return ordered, now
 
     async def _garrison_data(
