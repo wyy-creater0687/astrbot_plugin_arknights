@@ -837,9 +837,20 @@ class GarrisonMixin:
             1, min(int(match.group(2) or BOND_RANK_DEFAULT), BOND_RANK_MAX)
         )
         # 不带 ark 的裸「xx排行榜」只有在 xx 是已知盟约时才响应，
-        # 免得群友随口一句「这排行榜」也被当成命令。
+        # 免得群友随口一句「这排行榜」也被当成命令。但如果是明确 @ 了机器人
+        # 却报了个不认识的名字，给出可用列表——否则消息会掉到 LLM 那边，
+        # 被回一句「没有这个指令」，看起来像功能不存在。
         known = set(self._load_garrison_bonds())
+        explicit = event.is_at_or_wake_command
+        if not explicit and (not known or bond not in known):
+            return
         if known and bond not in known and "ark" not in text.lower():
+            names = "、".join(sorted(known)[:8])
+            yield event.plain_result(
+                f"没有叫「{bond}」的盟约榜。\n"
+                f"可用的盟约：{names} 等 {len(known)} 个。\n"
+                "用法：`叙拉古排行榜`、`叙拉古榜 20`、`叙拉古榜 刷新`"
+            )
             return
         cache = self._load_garrison_rank()
         if not any(
