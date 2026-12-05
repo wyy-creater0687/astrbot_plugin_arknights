@@ -95,6 +95,33 @@ from .handlers.bind import BindMixin
 from .handlers.announce import AnnounceMixin
 from .handlers.gacha import GachaMixin
 from .handlers.render import RenderMixin
+
+
+def _adopt_split_handlers() -> int:
+    """把 handlers/* 里注册的处理器挂回插件主模块路径。
+
+    AstrBot 分发处理器前会用 ``star_map[handler_module_path]`` 找所属插件、
+    判断插件是否启用；拆分出的模块路径不在 star_map 里，处理器会被整段跳过
+    （表现：指令发出去没反应，消息落到 LLM，被回一句「没有这个指令」）。
+    这里把路径统一改回主模块，顺便让加载时的实例绑定能覆盖到它们。
+
+    Returns:
+        被改写的处理器数量。
+    """
+    try:
+        from astrbot.core.star.star_handler import star_handlers_registry
+    except ImportError:  # 单元测试环境没有 astrbot
+        return 0
+    adopted = 0
+    for handler in list(star_handlers_registry.star_handlers_map.values()):
+        path = str(getattr(handler, "handler_module_path", "") or "")
+        if ".handlers." in path and path.startswith((__package__ or "", __name__.rsplit(".", 1)[0])):
+            handler.handler_module_path = __name__
+            adopted += 1
+    return adopted
+
+
+ADOPTED_HANDLERS = _adopt_split_handlers()
 from .core.constants import (  # noqa: F401
     PLUGIN_NAME,
     PLUGIN_VERSION,
@@ -213,6 +240,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         )
         # Launch Chromium during startup so the first card does not pay for it.
         self._render_warm_task = asyncio.create_task(self._renderer.start())
+        logger.info("[dispatch] 已挂回 %d 个拆分处理器", ADOPTED_HANDLERS)
         # 排名缓存分层刷新：每 5 分钟后台补几行，指令本身就不再等全量采集。
         self._rank_topup_task = asyncio.create_task(self._garrison_rank_topup())
         # Prewarming every bound account is expensive on a 2C2G VPS: it walks
