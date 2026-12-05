@@ -34,7 +34,11 @@ def _decode_body(response) -> str:
         try:
             import brotli
         except ImportError as exc:
-            raise ValueError("Brotli decoder is not available") from exc
+            # HiWiki 不管 Accept-Encoding 怎么写都回 br，没解码器就只能报错。
+            # requirements.txt 里已经钉了 brotli，这里保留兜底提示。
+            raise ValueError(
+                "Brotli decoder is not available (pip install brotli)"
+            ) from exc
     try:
         data = brotli.decompress(data)
     except Exception as exc:  # noqa: BLE001 - third-party decoder errors
@@ -156,7 +160,10 @@ class MAAMirror:
                 proxy=proxy_url or None,
                 trust_env=False,
             ) as client:
-                response = await client.get(MIRROR_PAGE)
+                response = await client.get(
+                    MIRROR_PAGE,
+                    headers={"Accept-Encoding": "gzip, deflate, br"},
+                )
                 response.raise_for_status()
                 if len(response.content) > 4_000_000:
                     raise ValueError("Mirror page too large")

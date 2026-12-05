@@ -91,7 +91,7 @@ from .core.skland import SignInResult, SklandClient, SklandError, UserBinding
 from .core.store import Store
 
 PLUGIN_NAME = "astrbot_plugin_arknights"
-PLUGIN_VERSION = "1.1.5"
+PLUGIN_VERSION = "1.1.6"
 
 # 插件仓库（自建定制版）。国内直连 GitHub 常常超时，所以网页访问走 gh-proxy
 # 镜像节点，源码包直链走 ghfast（该节点只代理 raw/archive，不代理仓库网页）。

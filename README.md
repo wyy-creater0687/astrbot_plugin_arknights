@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.5-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.6-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -395,6 +395,11 @@ astrbot_plugin_arknights/
 
 <details>
 <summary>点击展开版本历史</summary>
+
+### 1.1.6 (2026-12-05)
+
+- 🐛 **修复 `arkmaa` 只回「暂时无法取得最新下载直链」**：HiWiki 镜像强制 Brotli 编码，环境缺 `brotli` 解码器直接抛异常；现在 `requirements.txt` 钉上 `brotli`，实测能给出 v6.23.3 的真实直链（HTTP 206）
+- 🧪 新增 `tests/test_maa_mirror.py`（最新稳定版选择 / 镜像直链拼接 / 拒绝非 HTTPS / 纯文本透传）
 
 ### 1.1.5 (2026-12-05)
 

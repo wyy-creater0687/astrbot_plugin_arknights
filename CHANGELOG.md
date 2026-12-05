@@ -1,3 +1,9 @@
+## 1.1.6 · 2026-12-05
+
+- 修复 `arkmaa` 永远只回「暂时无法取得最新下载直链」：HiWiki 镜像不管 `Accept-Encoding` 怎么写都返回 Brotli，环境里没有解码器，`MAAMirror.latest()` 直接抛 `ValueError: Brotli decoder is not available`。`requirements.txt` 钉上 `brotli>=1.1.0`，请求显式声明 `gzip, deflate, br`，缺解码器时抛出可操作的提示。修好后实测直链可下（HTTP 206）。
+- `ark插件仓库` 的三个节点（GitHub 直连 / gh-proxy / ghfast）逐个复测，均 200 正常，文案未动。
+- 新增 `tests/test_maa_mirror.py`：最新稳定版选择、镜像直链拼接、拒绝非 HTTPS 镜像、纯文本响应透传。
+
 ## 1.1.5 · 2026-12-05
 
 - 单页上限从 20 局提到 **30 局**：`ark卫戍战绩 30` 出一张长图（实测 978×8715px，20 局约 6000px，仍在 Chromium 16384px 截图上限内）。
