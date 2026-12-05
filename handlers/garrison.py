@@ -821,8 +821,6 @@ class GarrisonMixin:
         盟约自己的层数：不求和、不分组、不按角色去重，同一角色有几局够格就
         有几行。
         """
-        if not event.is_at_or_wake_command:
-            return
         raw_text = event.get_message_str().strip()
         # 结尾加「刷新 / 同步」强制重采，和抽卡分析的习惯一致。
         force = any(word in raw_text for word in ("刷新", "同步"))
@@ -832,7 +830,7 @@ class GarrisonMixin:
         )
         if not match:
             return
-        bond = match.group(1).strip()
+        bond = match.group(1).strip().rstrip("的")
         limit = max(
             1, min(int(match.group(2) or BOND_RANK_DEFAULT), BOND_RANK_MAX)
         )
