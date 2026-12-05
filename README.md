@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.7-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.8-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -416,6 +416,13 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.8 (2026-12-05)
+
+- ⚡ 排名类指令改**分层刷新**：热号 20 分钟、温号 3 小时、冷号 24 小时，单次最多重采 8 个，发起人那行优先
+- 📉 实测 `ark卫戍总排名`：采集 5.37s → **0.12s**（全部新鲜时）；后台每 5 分钟补刷 3 个
+- 🐛 修掉「无角色要采也换一遍凭证」，少掉最多 128 次鉴权请求
+- ✅ 新增 8 项分层测试，总计 258 项通过
 
 ### 1.1.7 (2026-12-05)
 

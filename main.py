@@ -213,6 +213,8 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         )
         # Launch Chromium during startup so the first card does not pay for it.
         self._render_warm_task = asyncio.create_task(self._renderer.start())
+        # 排名缓存分层刷新：每 5 分钟后台补几行，指令本身就不再等全量采集。
+        self._rank_topup_task = asyncio.create_task(self._garrison_rank_topup())
         # Prewarming every bound account is expensive on a 2C2G VPS: it walks
         # all bindings and requests every avatar at once.  Load avatars on demand
         # unless the operator explicitly opts in.
@@ -395,6 +397,11 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
             self._dps_task.cancel()
             await asyncio.gather(self._dps_task, return_exceptions=True)
             self._dps_task = None
+        topup = getattr(self, "_rank_topup_task", None)
+        if topup is not None:
+            topup.cancel()
+            await asyncio.gather(topup, return_exceptions=True)
+            self._rank_topup_task = None
         if self.scheduler is not None:
             try:
                 self.scheduler.shutdown(wait=False)

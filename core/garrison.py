@@ -18,6 +18,7 @@ import re
 from datetime import datetime
 from typing import Any
 
+from .constants import RANK_CACHE_VERSION
 from .skland import Credential, SklandClient
 
 # Display label tables, read out of the official guide tool's bundle.
@@ -854,3 +855,69 @@ def drop_unbound_rows(
         {uid: row for uid, row in rows.items() if uid in live},
         {uid: row for uid, row in stale.items() if uid in live},
     )
+
+# 分层新鲜度：按「这个人上一把多久之前」决定多久重采一次。
+# 实测 54 个角色里 24 小时内打过球的只有一半，其余一天以上不动，
+# 全量重采等于每隔几分钟把没变化的人再问一遍。
+RANK_TIER_HOT_SECONDS = 20 * 60      # 24 小时内打过：20 分钟
+RANK_TIER_WARM_SECONDS = 3 * 3600     # 7 天内打过：3 小时
+RANK_TIER_COLD_SECONDS = 24 * 3600    # 更久 / 没记录：一天
+RANK_FETCH_BUDGET = 8                 # 单次指令最多重采几个角色
+RANK_REQUESTER_FRESH_SECONDS = 300    # 发起人自己的行，5 分钟内不再重复采
+
+
+def rank_row_ttl(row: dict[str, Any], now: int) -> int:
+    """Return how long this cached row stays fresh, based on its activity.
+
+    Args:
+        row: One cached ranking row.
+        now: Current UNIX timestamp.
+
+    Returns:
+        TTL in seconds for this row.
+    """
+    last_game = int(row.get("last_game") or 0)
+    if not last_game:
+        return RANK_TIER_COLD_SECONDS
+    idle = now - last_game
+    if idle <= 24 * 3600:
+        return RANK_TIER_HOT_SECONDS
+    if idle <= 7 * 24 * 3600:
+        return RANK_TIER_WARM_SECONDS
+    return RANK_TIER_COLD_SECONDS
+
+
+def rank_due_uids(
+    rows: dict[str, dict[str, Any]],
+    now: int,
+    budget: int = RANK_FETCH_BUDGET,
+    requester_uid: str = "",
+    ttl_override: int | None = None,
+) -> list[str]:
+    """Pick which uids to refresh in this call, oldest first.
+
+    Args:
+        rows: Cache keyed by uid.
+        now: Current UNIX timestamp.
+        budget: Maximum number of uids to refresh.
+        requester_uid: Always refreshed first when it is older than
+            :data:`RANK_REQUESTER_FRESH_SECONDS`.
+        ttl_override: Uniform TTL; skips the activity tiers when given.
+
+    Returns:
+        Uids to refresh, requester first, then oldest-first.
+    """
+    due: list[tuple[int, str]] = []
+    for uid, row in rows.items():
+        age = now - int(row.get("updated_at") or 0)
+        ttl = int(ttl_override) if ttl_override is not None else rank_row_ttl(row, now)
+        if int(row.get("v") or 0) < RANK_CACHE_VERSION or age >= ttl:
+            due.append((int(row.get("updated_at") or 0), uid))
+    due.sort()
+    picked = [uid for _, uid in due[: max(0, int(budget))]]
+    if requester_uid and requester_uid not in picked:
+        row = rows.get(requester_uid)
+        if row is not None and now - int(row.get("updated_at") or 0) >= RANK_REQUESTER_FRESH_SECONDS:
+            picked.insert(0, requester_uid)
+            del picked[budget:]
+    return picked

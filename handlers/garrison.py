@@ -13,7 +13,9 @@ from ..core.constants import (  # noqa: F401
     RANK_CACHE_VERSION,
 )
 from ..core.garrison import GarrisonClient
+from ..core.garrison import RANK_FETCH_BUDGET
 from ..core.garrison import drop_unbound_rows
+from ..core.garrison import rank_due_uids
 from ..core.garrison import GarrisonError
 from ..core.garrison import MAX_HISTORY
 from ..core.garrison import build_context
@@ -194,11 +196,32 @@ class GarrisonMixin:
 
         return "未知操作，支持 set（改成多少）/ toggle（改回来）/ list（看当前）。"
 
+    async def _garrison_rank_topup(self) -> None:
+        """Refresh a few ranking rows in the background so commands stay fast.
+
+        Runs every five minutes and skips while a card is rendering: on a 2-core
+        box Chromium already owns one core, and 森空岛 限流也要避开。
+        """
+        while True:
+            await asyncio.sleep(300)
+            renderer = getattr(self, "_renderer", None)
+            lock = getattr(renderer, "_lock", None)
+            if renderer is not None and lock is not None and lock.locked():
+                continue
+            try:
+                await self._collect_garrison_rank(budget=3)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - 后台任务不能把插件带崩
+                logger.debug("[卫戍排名] 后台补刷失败: %s", exc)
+
     async def _collect_garrison_rank(
         self,
         force: bool = False,
         owner_keys: set[str] | None = None,
         ttl: int | None = None,
+        requester_uid: str = "",
+        budget: int | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Collect trophy totals for stored Arknights bindings.
 
@@ -207,26 +230,40 @@ class GarrisonMixin:
             owner_keys: When given, only bindings owned by these store keys
                 (QQ numbers / openids) are considered — this is how the group
                 ranking narrows the pool to the current group.
-            ttl: Cache lifetime in seconds; defaults to six hours. The bond
-                ranking passes a short TTL so a game played minutes ago still
-                shows up on its board.
+            ttl: Uniform cache lifetime in seconds. When omitted each row uses
+                its own activity tier (20 分钟 / 3 小时 / 24 小时).
+            requester_uid: The caller's own role; refreshed first so「我刚打完」
+                is visible immediately.
+            budget: Maximum roles to refresh in this call; defaults to
+                :data:`RANK_FETCH_BUDGET`. ``None`` with ``force`` refreshes all.
 
         Returns:
             Ordered rows and the refresh timestamp.
         """
         cache = self._load_garrison_rank()
         now = int(time.time())
-        ttl = int(ttl if ttl is not None else 6 * 3600)
-        rows: dict[str, dict[str, Any]] = {}
-        stale: dict[str, dict[str, Any]] = {}
-        for uid, row in cache.items():
-            owner = str(row.get("owner") or "")
-            if owner_keys is not None and owner not in owner_keys:
-                continue
-            if not force and now - int(row.get("updated_at") or 0) < ttl and int(row.get("v") or 0) >= RANK_CACHE_VERSION:
-                rows[uid] = row
-            else:
-                stale[uid] = row
+        scoped = {
+            uid: row
+            for uid, row in cache.items()
+            if owner_keys is None or str(row.get("owner") or "") in owner_keys
+        }
+        if force and budget is None:
+            due = list(scoped)
+        else:
+            due = rank_due_uids(
+                scoped,
+                now,
+                budget=int(budget if budget is not None else RANK_FETCH_BUDGET),
+                requester_uid=requester_uid,
+                ttl_override=ttl,
+            )
+        due_set = set(due)
+        rows: dict[str, dict[str, Any]] = {
+            uid: row for uid, row in scoped.items() if uid not in due_set
+        }
+        stale: dict[str, dict[str, Any]] = {
+            uid: scoped[uid] for uid in due if uid in scoped
+        }
 
         users = await self.store.all_users()
         if owner_keys is not None:
@@ -283,15 +320,22 @@ class GarrisonMixin:
 
         async def fetch_user(owner: str, user: dict[str, Any]) -> None:
             nonlocal bonds_written
+            pending = [
+                binding
+                for binding in (user.get("bindings") or [])
+                if str(binding.get("uid") or "")
+                and (str(binding["uid"]) not in rows or str(binding["uid"]) in due_set)
+            ]
+            if not pending:
+                # 这个人的角色这轮都不需要重采，别再去换凭证浪费两次请求。
+                return
             try:
                 cred = await crawl_credential(str(user.get("token") or ""))
             except SklandError as exc:
                 logger.debug("[卫戍排名] 凭证失效: %s", exc)
                 return
-            for binding in user.get("bindings") or []:
+            for binding in pending:
                 uid = str(binding.get("uid") or "")
-                if not uid or uid in rows:
-                    continue
                 async with semaphore:
                     # 每个账号之间错开一点，避免同时打满网关触发限流。
                     await asyncio.sleep(random.uniform(0.05, 0.2))
@@ -738,7 +782,9 @@ class GarrisonMixin:
         latest record, so a single defeat resets it to 0 and drops that role off
         until it wins again.
         """
-        rows, updated = await self._collect_garrison_rank(force=True)
+        rows, updated = await self._collect_garrison_rank(
+            requester_uid=await self._caller_uid(event)
+        )
         # 旧缓存（v4 及更早）里的 streak 是所有难度混算的结果，刷新失败的账号
         # 会带着旧值留在 rows 里；只认当前 schema 的条目，宁缺勿错。
         active = [
@@ -773,7 +819,9 @@ class GarrisonMixin:
     )
     async def show_garrison_rank(self, event: AstrMessageEvent):
         """Show the trophy ranking across every stored binding."""
-        rows, updated = await self._collect_garrison_rank(force=True)
+        rows, updated = await self._collect_garrison_rank(
+            requester_uid=await self._caller_uid(event)
+        )
         if not rows:
             yield event.plain_result("没有查询到可排名的卫戍绑定角色。")
             return
@@ -816,9 +864,10 @@ class GarrisonMixin:
                 "没拿到本群成员信息（群成员接口与名册都没有记录），暂时算不了群排名。"
             )
             return
-        # 每次调用都实时拉取，保证排名与森空岛数据同步
+        # 分层刷新：热号 20 分钟、温号 3 小时、冷号 24 小时，单次最多重采
+        # RANK_FETCH_BUDGET 个，发起人自己那行优先。
         rows, updated = await self._collect_garrison_rank(
-            force=True, owner_keys=owner_keys
+            owner_keys=owner_keys, requester_uid=await self._caller_uid(event)
         )
         if not rows:
             yield event.plain_result("本群还没有绑定森空岛账号的成员。")
@@ -883,7 +932,9 @@ class GarrisonMixin:
                 "正在刷新最新战绩，最多一分钟；这期间别连发，免得撞上森空岛限流。"
             )
         rows, updated = await self._collect_garrison_rank(
-            force=force, ttl=BOND_RANK_CACHE_TTL
+            force=force,
+            ttl=BOND_RANK_CACHE_TTL,
+            requester_uid=await self._caller_uid(event),
         )
         seen: list[str] = []
         picked: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
