@@ -91,7 +91,7 @@ from .core.skland import SignInResult, SklandClient, SklandError, UserBinding
 from .core.store import Store
 
 PLUGIN_NAME = "astrbot_plugin_arknights"
-PLUGIN_VERSION = "1.1.4"
+PLUGIN_VERSION = "1.1.5"
 
 # 插件仓库（自建定制版）。国内直连 GitHub 常常超时，所以网页访问走 gh-proxy
 # 镜像节点，源码包直链走 ghfast（该节点只代理 raw/archive，不代理仓库网页）。
@@ -104,6 +104,11 @@ REPO_ZIP = f"https://ghfast.top/{REPO_URL}/archive/refs/heads/main.zip"
 # 一局」换成「每一局终极模拟的盟约明细」（games），供单盟约排行榜逐局排名；
 # v4 起再存最近连胜（streak）与最近一把的时间戳（last_game），供连胜榜使用；
 # v5 起连胜只算终极模拟（ABYSS），旧缓存里的 streak 是全部难度混算的，必须重采。
+# 卫戍战绩分页：30 局以内一张长图（模板 30 行仍在截图上限内），
+# 超过 30 局每 20 局一张图；支持合并转发的适配器再包成一条聊天记录。
+GARRISON_SINGLE_PAGE_LIMIT = 30
+GARRISON_PAGE_SIZE = 20
+
 RANK_CACHE_VERSION = 5
 
 # 主盟约叠层榜默认展示前 10 名；`ark<盟约>排行榜 20` 可以放宽，上限防止出图爆炸。
@@ -207,7 +212,7 @@ ark任务              每日/每周任务与周常奖励
 ark公招              公开招募栏位状态
 
 【卫戍协议】
-ark卫戍战绩 [局数]   默认 15 局；数字前空格可省；超过 20 局发合并聊天记录
+ark卫戍战绩 [局数]   默认 15 局；数字前空格可省；30 局以内一张长图，超过每 20 局一张
 ark卫戍成功          卫戍协议最近 15 局成功战绩（出图）
 ark卫戍便签          卫戍协议统计便签（出图）
 ark卫戍总排名        所有绑定角色的卫戍奖杯排行（出图）
@@ -291,7 +296,7 @@ HELP_SECTIONS = [
     {
         "title": "卫戍协议",
         "items": [
-            {"cmd": "ark卫戍战绩 [局数]", "desc": "默认 15 局；数字前空格可省；超过 20 局合并为聊天记录发送"},
+            {"cmd": "ark卫戍战绩 [局数]", "desc": "默认 15 局；数字前空格可省；30 局以内一张长图；超过 30 局每 20 局一张（可合并转发时合成一条聊天记录）"},
             {"cmd": "ark卫戍成功", "desc": "卫戍协议最近 15 局成功战绩（出图）"},
             {"cmd": "ark卫戍便签", "desc": "卫戍协议统计便签（出图）"},
             {"cmd": "ark卫戍总排名", "desc": "所有绑定角色的卫戍奖杯排行（出图，每次实时刷新）"},
@@ -3153,7 +3158,7 @@ class ArknightsPlugin(Star):
         alias={"ark卫戍", "ark卫戍记录"},
     )
     async def show_garrison(self, event: AstrMessageEvent, count: int = 0):
-        """Show 15 games by default, or the requested number of games."""
+        """Show 15 games by default; up to 30 fit in one card, then 20 per page."""
         if count == 0:
             target = 15
         elif count < 0:
@@ -3170,7 +3175,7 @@ class ArknightsPlugin(Star):
         if target > 50:
             yield event.plain_result("记录较多，生成可能有点慢，请稍等…")
 
-        if target <= 20:
+        if target <= GARRISON_SINGLE_PAGE_LIMIT:
             context, error = await self._garrison_context(event, limit=target)
             if error:
                 yield event.plain_result(error)
@@ -3197,32 +3202,46 @@ class ArknightsPlugin(Star):
         if total <= 0:
             yield event.plain_result("没有查询到卫戍协议战绩。")
             return
-        nodes: list[Node] = []
-        for start in range(0, total, 10):
+        # 超过单页上限：每 20 局一页。能否包成一条「聊天记录」看适配器，
+        # QQ 官方接口不支持合并转发（发了是空白），所以按平台分流。
+        pages: list = []
+        for start in range(0, total, GARRISON_PAGE_SIZE):
             context = build_context(
                 resource,
                 records,
                 data,
                 self._gamedata.char_names,
-                limit=10,
+                limit=GARRISON_PAGE_SIZE,
                 offset=start,
             )
             end = start + len(context["records"])
-            context["heading"] = f"最近战绩 · 第 {start + 1}–{end} 局"
+            context["heading"] = (
+                f"最近战绩 · 第 {start + 1}–{end} 局（共 {total} 局）"
+            )
             image = await self._render(
                 "garrison_recent.html", {"garrison": context}
             )
             if image is None:
-                content = [Plain(self._garrison_text(context))]
+                pages.append(Plain(self._garrison_text(context)))
             else:
-                content = [Image.fromFileSystem(str(image))]
-            nodes.append(Node(content=content, name="卫戍战绩", uin="0"))
-        if len(nodes) == 1:
-            # A single chunk does not need a forward wrapper.
-            yield event.chain_result(nodes[0].content)
-        else:
-            # QQ merged forward: one chat record containing all chunk images.
+                pages.append(Image.fromFileSystem(str(image)))
+        if not pages:
+            yield event.plain_result("没有查询到卫戍协议战绩。")
+            return
+        if self._supports_merged_forward(event):
+            nodes = [
+                Node(content=[page], name="卫戍战绩", uin="0")
+                for page in pages
+            ]
             yield event.chain_result([Nodes(nodes)])
+            return
+        yield event.chain_result(pages)
+
+    @staticmethod
+    def _supports_merged_forward(event: AstrMessageEvent) -> bool:
+        """Only go-cqhttp style adapters can send a merged forward message."""
+        platform = str(getattr(event, "get_platform_name", lambda: "")() or "")
+        return platform == "aiocqhttp"
 
     @filter.regex(
         re.compile(

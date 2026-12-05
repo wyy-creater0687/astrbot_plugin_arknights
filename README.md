@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.4-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.5-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -193,7 +193,7 @@ astrbot_plugin_arknights/
 
 | 指令 | 说明 | 场景 |
 |:-----|:-----|:-----|
-| `ark卫戍战绩 [局数]` | 不填局数默认最近 **15 局**；数字前空格可省，如 `ark卫戍战绩20`；填 1–20 出一张长图；超过 20 局合并为 **QQ 聊天记录**发送（内含每 10 局一张图）；最多 100 局，超过 50 局会提示生成较慢；别名 `ark卫戍`、`ark卫戍记录` | 全部 |
+| `ark卫戍战绩 [局数]` | 不填局数默认最近 **15 局**；数字前空格可省，如 `ark卫戍战绩20`；填 1–30 出一张长图；超过 30 局每 20 局一张图，`aiocqhttp`（go-cqhttp / NapCat）会合成**一条 QQ 聊天记录**，QQ 官方接口则连发多张图；最多 100 局，超过 50 局会提示生成较慢；别名 `ark卫戍`、`ark卫戍记录` | 全部 |
 | `ark卫戍成功` | 卫戍协议最近 **15 局成功**战绩（不足 15 局有多少发多少），单列大长图；别名 `ark卫戍成功战绩` | 全部 |
 | `ark卫戍便签` | 卫戍协议统计便签：总场数 / 通关率 / 奖杯 / 最佳记录（独立模拟规程等级）/ 各难度通关 / 模式分布 / 累计击杀与金币，出图；最佳记录本地留存，即使最近 100 场没有独立模拟也保留历史最高；接口最多返回 100 场，满 100 场时显示 `100+`；别名 `ark卫戍面板`、`ark卫戍统计` | 全部 |
 | `ark卫戍排名` | 统计所有绑定角色的最高奖杯并排行（跨群、全部绑定），出图；每次收到指令都会实时刷新；别名 `ark卫戍奖杯排名`、`ark卫戍排行` | 全部 |
@@ -395,6 +395,14 @@ astrbot_plugin_arknights/
 
 <details>
 <summary>点击展开版本历史</summary>
+
+### 1.1.5 (2026-12-05)
+
+- 📄 **单页上限 20 → 30 局**：`ark卫戍战绩 30` 现在是一张长图（实测 978×8715px，仍在截图上限内）
+- 📚 超过 30 局每 20 局一张图（40 局 = 2 张）；`aiocqhttp`（go-cqhttp / NapCat）把这几张图**合成一条 QQ 聊天记录**，和手动合并转发一样
+- 🐛 **修复 `ark卫戍战绩 25` 只回一条空白消息**：旧实现不分平台都发 `Nodes`，QQ 官方机器人接口不支持这个类型，渲染完等于什么都没发；现在按 `get_platform_name()` 分流，官方接口连发多张图
+- 🧪 新增 `tests/test_garrison_pages.py`：30 局单卡、40 局 4 页、100 局 10 页、aiocqhttp 合并转发、官方接口无 Nodes
+- ✅ 帮助（文字 + 卡片）、README、metadata 同步
 
 ### 1.1.4 (2026-12-03)
 
