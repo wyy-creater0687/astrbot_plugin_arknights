@@ -848,7 +848,7 @@ class GarrisonMixin:
         ):
             # 旧缓存没有逐局明细，这一发会把所有绑定角色重采一遍，先说一声。
             yield event.plain_result(
-                "首次生成盟约榜，正在拉取所有绑定角色的战绩，大概十几秒…"
+                "首次生成盟约榜，正在拉取绑定角色的战绩，大概几秒…"
             )
         elif force or any(
             int(time.time()) - int(row.get("updated_at") or 0)
@@ -857,7 +857,7 @@ class GarrisonMixin:
         ):
             # 战绩是刚打的就要能立刻上榜，这一发会重采，先说一声。
             yield event.plain_result(
-                "正在刷新最新战绩，最多一分钟；这期间别连发，免得撞上森空岛限流。"
+                "正在刷新最新战绩（分批采，几秒就好）；这期间别连发，免得撞上森空岛限流。"
             )
         rows, updated = await self._collect_garrison_rank(
             force=force,
