@@ -29,3 +29,11 @@ data/cmd_config.json
 # ---- 本地代理/规划笔记（含主机与探针信息，不对外）----
 docs/superpowers/
 docs/specs/
+
+# 运行时统计与绑定（只在本机，公开仓库里一份都不该有）
+users.json
+garrison_rank.json
+garrison_best.json
+garrison_bonds.json
+garrison_seen.json
+data/users.json

@@ -234,7 +234,7 @@ def _plugin_version() -> str:
 
 
 def _help_sections() -> list[dict]:
-    """Read HELP_SECTIONS straight out of main.py.
+    """Read HELP_SECTIONS straight out of core/constants.py.
 
     Importing main would pull in astrbot, so the literal is parsed instead,
     which keeps the preview and the shipped menu from drifting apart.
@@ -242,7 +242,7 @@ def _help_sections() -> list[dict]:
     Returns:
         The help card sections.
     """
-    source = (Path(__file__).resolve().parents[1] / "main.py").read_text(
+    source = (Path(__file__).resolve().parents[1] / "core" / "constants.py").read_text(
         encoding="utf-8"
     )
     start = source.index("HELP_SECTIONS = [")
