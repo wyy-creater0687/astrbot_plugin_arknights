@@ -6,6 +6,7 @@ import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
+import types
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -41,30 +42,41 @@ def _fixture_path():
 
 
 
-def card_method():
+DPS_METHODS = ("_dps_card", "_dps_skills", "_dps_notice", "_dps_name_parts")
+
+
+def dps_methods():
+    """把 _dps_card 及其依赖的小方法一起抽出来，绑到假插件上跑。
+
+    `_dps_card` 会调用 `_dps_skills` / `_dps_notice` / `_dps_name_parts`，
+    以前只抽了 `_dps_card`，一旦走到"多个候选"或"查不到"的分支就会
+    AttributeError。这里把它们一起 exec 进同一个命名空间。
+    """
     source = Path(__file__).parents[1] / "main.py"
     tree = ast.parse(source.read_text(encoding="utf-8"))
-    node = next(
+    nodes = [
         n
         for n in ast.walk(tree)
-        if isinstance(n, ast.AsyncFunctionDef) and n.name == "_dps_card"
-    )
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and n.name in DPS_METHODS
+    ]
     ns = dict(
         asyncio=asyncio,
         re=re,
         datetime=datetime,
         dps_tool=dps_tool,
-        logger=SimpleNamespace(warning=lambda *args: None),
+        logger=SimpleNamespace(warning=lambda *args, **kwargs: None),
+        Path=Path,
     )
     exec(
         compile(
-            ast.fix_missing_locations(ast.Module(body=[node], type_ignores=[])),
+            ast.fix_missing_locations(ast.Module(body=nodes, type_ignores=[])),
             str(source),
             "exec",
         ),
         ns,
     )
-    return ns["_dps_card"]
+    return ns
 
 
 class DPSCardTests(unittest.IsolatedAsyncioTestCase):
@@ -74,7 +86,13 @@ class DPSCardTests(unittest.IsolatedAsyncioTestCase):
         )
         self.render = AsyncMock(return_value=Path("card.jpg"))
         self.harness = SimpleNamespace(_render=self.render)
-        self.method = card_method()
+        ns = dps_methods()
+        for name in ("_dps_skills", "_dps_notice"):
+            # 这两个是实例方法，绑到 harness 上，函数里的 self 才指向它
+            setattr(self.harness, name, types.MethodType(ns[name], self.harness))
+        # _dps_name_parts 原版是 staticmethod：直接挂函数，别再绑 self
+        self.harness._dps_name_parts = ns["_dps_name_parts"]
+        self.method = ns["_dps_card"]
         self.loader = patch.object(
             dps_tool,
             "load_rows",
@@ -91,18 +109,21 @@ class DPSCardTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("使命必达", title)
         self.render.assert_awaited_once()
 
-    async def test_multiple_candidates_text_only(self):
+    async def test_multiple_candidates_renders_skill_card(self):
         image, text, _ = await self.method(self.harness, "能天使")
-        self.assertIsNone(image)
+        # 现状：多候选会出一张「技能对比」卡片，文字回退里仍列出候选
+        self.assertEqual(image, Path("card.jpg"))
         self.assertIn("多个候选", text)
         self.assertEqual(len(text.splitlines()), 7)
-        self.render.assert_not_awaited()
+        self.assertEqual(self.render.await_args.args[0], "dps_skills.html")
 
-    async def test_not_found_text_only(self):
-        image, text, _ = await self.method(self.harness, "不存在的干员")
-        self.assertIsNone(image)
+    async def test_not_found_renders_notice_card(self):
+        image, text, title = await self.method(self.harness, "不存在的干员")
+        # 现状：查不到时出一张「未找到干员」提示卡，文字回退给出原因
+        self.assertEqual(image, Path("card.jpg"))
         self.assertIn("没在", text)
-        self.render.assert_not_awaited()
+        self.assertEqual(title, "未找到干员")
+        self.assertEqual(self.render.await_args.args[0], "dps_notice.html")
 
     async def test_render_failure_keeps_numbers(self):
         self.render.side_effect = TimeoutError()
