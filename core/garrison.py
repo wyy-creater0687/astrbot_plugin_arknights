@@ -828,3 +828,29 @@ class GarrisonClient:
             raise GarrisonError("未查询到卫戍协议赛季信息")
         records = await self.skland.get_garrison_history_log(cred, uid, season_id)
         return resource, records
+
+def drop_unbound_rows(
+    rows: dict[str, dict[str, Any]],
+    stale: dict[str, dict[str, Any]],
+    users: dict[str, dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Drop cached ranking rows whose uid no longer belongs to any binding.
+
+    Args:
+        rows: Fresh cache rows keyed by uid.
+        stale: Cache rows that need refreshing, keyed by uid.
+        users: Binding-store snapshot (``umo -> user``).
+
+    Returns:
+        ``(rows, stale)`` with unbound uids removed.
+    """
+    live = {
+        str(binding.get("uid"))
+        for user in users.values()
+        for binding in (user.get("bindings") or [])
+        if binding.get("uid")
+    }
+    return (
+        {uid: row for uid, row in rows.items() if uid in live},
+        {uid: row for uid, row in stale.items() if uid in live},
+    )

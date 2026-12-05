@@ -13,6 +13,7 @@ from ..core.constants import (  # noqa: F401
     RANK_CACHE_VERSION,
 )
 from ..core.garrison import GarrisonClient
+from ..core.garrison import drop_unbound_rows
 from ..core.garrison import GarrisonError
 from ..core.garrison import MAX_HISTORY
 from ..core.garrison import build_context
@@ -232,6 +233,10 @@ class GarrisonMixin:
             users = {
                 key: value for key, value in users.items() if key in owner_keys
             }
+        else:
+            # 全量采集顺手清掉「已解绑但还留在缓存里」的角色：只按 owner 过滤
+            # 不够，解绑后那行会永远挂在榜上。
+            rows, stale = drop_unbound_rows(rows, stale, users)
         # 全量排名要给每个绑定各发几个请求，并发压太高会撞上森空岛限流（用户
         # 看到的就是「请求失败: HTTP 405」）。凭证和 guide resource 都不再按账号
         # 重复取（它们本来就和账号无关），实际只剩一个 history-log，4 并发 +
