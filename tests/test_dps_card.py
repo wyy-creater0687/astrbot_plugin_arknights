@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from framework_stub import ensure_framework_logger
 
 ensure_framework_logger()
-import dps_tool  # noqa: E402
+from core import dps_tool  # noqa: E402
 from core.cards import build_note_context  # noqa: E402
 
 

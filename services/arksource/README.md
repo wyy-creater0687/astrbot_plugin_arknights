@@ -16,7 +16,7 @@
 ```bash
 # 1. 代码
 mkdir -p /opt/arksource && cd /opt/arksource
-# 把仓库的 server/ 内容放到这里（rsync 或 git clone 后拷贝）
+# 把仓库的 services/arksource/ 内容放到这里（rsync 或 git clone 后拷贝）
 
 # 2. 依赖
 python3 -m venv venv

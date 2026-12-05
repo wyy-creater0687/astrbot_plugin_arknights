@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from framework_stub import ensure_framework_logger
 
 ensure_framework_logger()
-from dps_tool import query_compact  # noqa: E402
+from core.dps_tool import query_compact  # noqa: E402
 
 ROWS = [
     {"干员": "新约能天使3使命必达"},

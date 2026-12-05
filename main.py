@@ -46,7 +46,7 @@ from astrbot.core.utils.astrbot_path import (
     get_astrbot_plugin_data_path,
 )
 
-from . import dps_tool
+from .core import dps_tool
 from .core.announce import AnnounceClient, AnnounceError
 from .core.cards import build_note_context, build_sanity_context
 from .core.daily import (

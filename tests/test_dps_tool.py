@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from framework_stub import ensure_framework_logger
 
 ensure_framework_logger()
-from dps_tool import COLUMNS, parse_rank_html, query  # noqa: E402
+from core.dps_tool import COLUMNS, parse_rank_html, query  # noqa: E402
 
 
 class RankTests(unittest.TestCase):
@@ -77,7 +77,7 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
         import types
         from unittest.mock import AsyncMock, patch
 
-        import dps_tool
+        from core import dps_tool
 
         rows = parse_rank_html(
             Path(r"E:\GPT工作区\arkdps_fixture.html").read_text(encoding="utf-8")

@@ -132,24 +132,34 @@ playwright install chromium
 
 ```
 astrbot_plugin_arknights/
-├── main.py                 # 插件入口：指令路由、定时任务、消息收发
-├── metadata.yaml           # 插件元数据
-├── _conf_schema.json       # WebUI 配置 schema
-├── core/                   # 核心逻辑（不依赖 astrbot，可独立单测）
-│   ├── skland.py           # 森空岛：设备指纹、请求签名、OAuth、绑定、签到、玩家数据
-│   ├── hypergryph.py       # 鹰角登录：扫码、token 兑换
-│   ├── gacha.py            # 抽卡：四级凭证链、记录抓取、统计分析
-│   ├── gamedata.py         # 卡池元数据与 UP 名单（双源下载 + 缓存）
-│   ├── announce.py         # 官方公告抓取与正文提取
-│   ├── cards.py            # 便签 / 理智卡片数据
-│   ├── daily.py            # 基建 / 剿灭 / 肉鸽 / 任务 / 公招卡片数据
-│   ├── operators.py        # 干员分组、查找与详情
-│   ├── assets.py           # 图像资源 URL 组装
-│   ├── render.py           # Playwright + Jinja2 渲染器
-│   └── store.py            # 绑定与订阅持久化（原子写 + 0600）
-├── templates/              # 卡片模板（Jinja2 + CSS）
-├── tests/                  # 单元测试与集成检查
-└── docs/                   # 设计文档与实施计划
+├── main.py                  # 插件入口：指令路由、定时任务、消息收发
+├── metadata.yaml            # 插件元数据（市场展示、版本号）
+├── _conf_schema.json        # WebUI 配置 schema
+├── __init__.py              # 包声明
+├── core/                    # 核心逻辑（不依赖 astrbot，可独立单测）
+│   ├── skland.py            # 森空岛：设备指纹、签名、OAuth、绑定、签到、玩家数据
+│   ├── hypergryph.py        # 鹰角登录：扫码、token 兑换
+│   ├── gacha.py             # 抽卡：四级凭证链、记录抓取、统计分析
+│   ├── gamedata.py          # 卡池元数据与 UP 名单
+│   ├── announce.py          # 官方公告抓取与正文提取
+│   ├── cards.py             # 便签 / 理智卡片数据
+│   ├── daily.py             # 基建 / 剿灭 / 肉鸽 / 任务 / 公招
+│   ├── garrison.py          # 卫戍协议：战绩、便签、排名、连胜
+│   ├── operators.py         # 干员分组、查找与详情
+│   ├── dps_tool.py          # DPS 榜抓取、查询与 12 小时磁盘缓存
+│   ├── assets.py            # 图像资源 URL 组装
+│   ├── render.py            # Playwright + Jinja2 渲染器
+│   └── store.py             # 绑定与订阅持久化（原子写 + 0600）
+├── templates/               # 卡片模板（Jinja2 + CSS）
+├── assets/                  # 随插件发布的静态素材（海嗣动图等）
+├── data/                    # 静态游戏数据（卡池 UP、干员名表）
+├── tests/                   # 单元测试与集成检查
+├── docs/preview/            # 功能预览图与设计稿
+└── services/arksource/      # 可选：公告自建源服务（FastAPI，独立部署，插件不依赖）
+```
+
+> 只有根目录与 `core/`、`templates/`、`data/` 是插件运行必需的；
+> `services/arksource` 是给「官方公告」用的可选自建源，部署在 `/opt/arksource`，与本仓库的插件解耦。
 ```
 
 ---
@@ -244,79 +254,79 @@ astrbot_plugin_arknights/
 
 <sub>指令总览</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/help.jpg" width="900">
+<img src="docs/preview/help.jpg" width="900">
 
 **`ark便签`**
 
 <sub>账号总览</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/note.jpg" width="900">
+<img src="docs/preview/note.jpg" width="900">
 
 **`ark理智`**
 
 <sub>理智与回满时间</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/sanity.jpg" width="900">
+<img src="docs/preview/sanity.jpg" width="900">
 
 **`ark干员 &lt;名称&gt;`**
 
 <sub>干员详情</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/operator.jpg" width="900">
+<img src="docs/preview/operator.jpg" width="900">
 
 **`ark干员列表`**
 
 <sub>持有干员图鉴</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/operator-list.jpg" width="900">
+<img src="docs/preview/operator-list.jpg" width="900">
 
 **`ark基建`**
 
 <sub>基建设施与干员心情</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/building.jpg" width="900">
+<img src="docs/preview/building.jpg" width="900">
 
 **`ark剿灭`**
 
 <sub>剿灭作战与本周合成玉</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/campaign.jpg" width="900">
+<img src="docs/preview/campaign.jpg" width="900">
 
 **`ark肉鸽`**
 
 <sub>集成战略收藏品与投资</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/rogue.jpg" width="900">
+<img src="docs/preview/rogue.jpg" width="900">
 
 **`ark任务`**
 
 <sub>每日 / 每周任务</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/task.jpg" width="900">
+<img src="docs/preview/task.jpg" width="900">
 
 **`ark公招`**
 
 <sub>公开招募栏位</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/recruit.jpg" width="900">
+<img src="docs/preview/recruit.jpg" width="900">
 
 **`ark抽卡分析`**
 
 <sub>六星统计、保底与 UP 判定</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/gacha.jpg" width="900">
+<img src="docs/preview/gacha.jpg" width="900">
 
 **`ark公告`**
 
 <sub>官方公告列表</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/announce.jpg" width="900">
+<img src="docs/preview/announce.jpg" width="900">
 
 **`ark公告 &lt;编号&gt;`**
 
 <sub>公告详情（保留官方排版与配图）</sub>
 
-<img src="https://raw.githubusercontent.com/Siq5005/astrbot_plugin_arknights/main/docs/preview/announce-detail.jpg" width="900">
+<img src="docs/preview/announce-detail.jpg" width="900">
 
 </details>
 
@@ -393,196 +403,22 @@ astrbot_plugin_arknights/
 
 ## 📜 更新日志
 
-<details>
-<summary>点击展开版本历史</summary>
+> 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
 
 ### 1.1.6 (2026-12-05)
 
-- 🐛 **修复 `arkmaa` 只回「暂时无法取得最新下载直链」**：HiWiki 镜像强制 Brotli 编码，环境缺 `brotli` 解码器直接抛异常；现在 `requirements.txt` 钉上 `brotli`，实测能给出 v6.23.3 的真实直链（HTTP 206）
-- 🧪 新增 `tests/test_maa_mirror.py`（最新稳定版选择 / 镜像直链拼接 / 拒绝非 HTTPS / 纯文本透传）
+- 🐛 修复 `arkmaa` 取不到下载直链：HiWiki 镜像强制 Brotli，环境缺解码器直接抛异常
+- 📦 `requirements.txt` 钉上 `brotli`，直链实测可下（HTTP 206）
 
 ### 1.1.5 (2026-12-05)
 
-- 📄 **单页上限 20 → 30 局**：`ark卫戍战绩 30` 现在是一张长图（实测 978×8715px，仍在截图上限内）
-- 📚 超过 30 局每 20 局一张图（40 局 = 2 张）；`aiocqhttp`（go-cqhttp / NapCat）把这几张图**合成一条 QQ 聊天记录**，和手动合并转发一样
-- 🐛 **修复 `ark卫戍战绩 25` 只回一条空白消息**：旧实现不分平台都发 `Nodes`，QQ 官方机器人接口不支持这个类型，渲染完等于什么都没发；现在按 `get_platform_name()` 分流，官方接口连发多张图
-- 🧪 新增 `tests/test_garrison_pages.py`：30 局单卡、40 局 4 页、100 局 10 页、aiocqhttp 合并转发、官方接口无 Nodes
-- ✅ 帮助（文字 + 卡片）、README、metadata 同步
+- 📄 卫戍战绩单页上限 20 → 30 局；超过 30 局每 20 局一张
+- 🐛 修复超过 20 局只回一条空白消息（官方接口不支持合并转发）
 
 ### 1.1.4 (2026-12-03)
 
-- ⚡ **出图明显变快**：全量卫戍采集 **≈21s → ≈5s**（62 个绑定，约 310 个请求压到约 63 个）
-- 🔁 凭证缓存 10 分钟、guide resource 一次采集只取一份（所有账号拿到的是同一张表）
-- 🖼 头像改为「缓存里没有才请求」，日常刷新少 60 个请求
-- 🚀 采集并发 2 → 4、抖动收到 0.05–0.2s；请求总量降了五分之四，仍低于风控线
-- 🌐 渲染镜像熔断：`raw.githubusercontent` / `jsdelivr` 连续失败两次停用 10 分钟，单次下载超时 12s → 6s，不再为每张图空等
+- ⚡ 全量采集 21s → 4.3s；渲染镜像健康度熔断
 
-### 1.1.3 (2026-12-03)
-
-- 🐛 **修复盟约榜「刚打的成绩不显示」**：盟约榜原来和奖杯榜共用 6 小时缓存且不强制刷新，刚打完的一局要等缓存过期才可能上榜——表现很像「一局里有两个主盟约就不进榜」，实际上是数据还没重采
-- ⚡ 盟约榜单独用 **15 分钟**缓存，超时自动重采，并在重采前提示「正在刷新，最多一分钟」
-- ✨ 新增强制刷新：`叙拉古榜 刷新` / `叙拉古排行 同步`，立刻重采再出榜
-- ✅ 帮助（文字 + 卡片）同步标注
-
-### 1.1.2 (2026-12-03)
-
-- 🐛 **修复「查询失败：请求失败: HTTP 405」**：森空岛网关在短时间大量请求后会临时限流，405 就是它的拒绝码——原来直接把这串状态码丢给用户。现在 GET 请求遇到 405 / 429 / 5xx 会自动退避重试一次（1.2–2.6 秒抖动），还不行才提示「森空岛在限流，绑定没动，稍后再试」
-- 🐛 **签到类 POST 不重试**：避免限流时把签到重复提交
-- ⚙️ **排名采集降速**：全量排名并发 3 → 2，每个账号之间加 0.15–0.5 秒随机间隔，从源头减少撞限流
-- ✅ 新增 `tests/test_retry.py`：重试、放弃、POST 不重试、正常单请求
-
-### 1.1.1 (2026-12-03)
-
-- 🐛 **连胜榜改为只统计终极模拟**：原先把所有难度混在一起数，标准 / 险境 / 绝境 / 快速模拟的输赢都会影响连胜。现在只认 `modeDifficulty = ABYSS`（终极模拟 / 界面「终极作战」），和 `/ark<盟约>排行榜`、便签的口径保持一致；其它难度的对局既不延长也不打断连胜
-- 🐛 顺手修正“最近一把”的时间：榜上显示的是**最近一把终极作战**的时间，而不是最近任何一把的时间
-- 🗂 卫戍排名缓存 schema 升到 v5，旧的混算结果自动作废重采
-
-### 1.1.0 (2026-12-03)
-
-- ✨ **新增卫戍协议连胜榜**：`@机器人 连胜榜` 直接出榜（`ark连胜榜` / `卫戍连胜榜` 也认）。从每个绑定角色最近一把往回数，赢一把 +1、断一把立刻归零，只列出至少 1 连胜的角色，同连胜时刚赢的排前面
-- ✨ **新增连胜卡片** `garrison_streak.html`：绿金配色，榜上标出你的角色（is_me 高亮），每行显示 uid 与最近一把时间；渲染失败自动退回文字榜
-- 📢 **帮助与元数据写入「纯公益，禁止售卖」**：文字帮助、帮助卡片页脚、`/ark插件仓库` 回复、`metadata.yaml` 与 README 全部同步，收费代装/代挂一律不是本人
-- 🗂 卫戍排名缓存 schema 升到 v4：每条缓存多存 `streak`（最近连胜）与 `last_game`（最近一把时间），旧缓存自动按过期重采
-
-### 1.0.0 (2026-12-03)
-
-- 🎉 **版本号提升到 1.0.0**：自建定制版的首个正式发布版本，源码托管到 [wyy-creater0687/astrbot_plugin_arknights](https://github.com/wyy-creater0687/astrbot_plugin_arknights)
-- ✨ **新增 `/ark插件仓库`**：一次输出 GitHub 直连地址、gh-proxy 镜像节点和 ghfast 源码包直链，国内不挂梯子也能装
-- ✨ **`/ark帮助` 同步新增一行**：图文两种帮助的「下载与彩蛋」区块都补上了 `/ark插件仓库`
-- 📦 **完整源码入库**：`data/` 下的静态资源（干员名表、卡池表、抽卡元数据、T2I 模板）随仓库一起发布，clone 下来即可直接当插件安装
-
-### 0.4.6 (2026-10-19)
-
-- ✨ **超长公告不再刷屏**：配图很多、整卡渲染不出来的公告（如「〓朝陇山 余量上架〓」9 张长图），现在只把**首图**放进卡片并注明总数与查看方式，一次推送从 7 条消息回到 1 条；整卡连首图都放不下时才退回转发原图
-- 🐛 **修复 `ark公告 <编号>` 查不到自建源公告**：命令原先无条件调用官网详情接口，而自建源的编号是森空岛文章 id（7 位），官网只认自己的 4 位 cid，必然 404。现在自建源记录直接用自身的正文与配图，且详情卡渲染不出时会把原图发给提问者
-- 🐛 **修复公告水位线提前推进导致漏推**：水位线（记录"已推送到哪"）原先会推进到**列表里最新的一条**，而不是**实际推送出去的最新一条**。于是被时间窗口、排除关键词或未来时间戳拦下的条目，会连同水位线一起被跨过去、永久不再推送。降级到官网源时，官网独有的公告就是这样丢掉的。现在只有真正推送成功的条目才会推进水位线，没有可推内容时水位线完全不动
-
-### 0.4.5 (2026-10-19)
-
-- 🐛 **修复超长公告卡片仍然发送失败**：0.4.4 把超高页面缩放后虽然不再产生空文件，但产物是 725×59896、6.9 MB 的细长条，QQ 依然拒收（`rich media transfer failed`）。现在超过 30000px 的页面不再合成卡片，改为**直接转发公告自带原图**（最多 6 张，其余用 `ark公告 <编号>` 查看）——既发得出去，也看得清
-
-### 0.4.4 (2026-10-19)
-
-- 🐛 **修复超高公告卡片发送失败**：正文很长、配图很多的公告（如「〓朝陇山 余量上架〓」，9 张长图）会让卡片高度达到 7 万像素，超过 Chromium 的截图上限，生成的是 0 字节文件，QQ 上传时报 `rich media transfer failed`，群里只收到「官方新公告」四个字。现在超过上限时按比例缩放渲染，并在截图后校验产物——万一仍是空文件就自动回退为文字，不再发出坏图
-
-### 0.4.3 (2026-10-14)
-
-- ✨ **新增根目录 `CHANGELOG.md`**（[#3](https://github.com/Siq5005/astrbot_plugin_arknights/issues/3)）：AstrBot 的「更新日志」弹窗只读插件根目录下的 `CHANGELOG.md`（依次尝试 `CHANGELOG.md` / `changelog.md` / `CHANGELOG` / `changelog`），此前本插件只有 README 里的更新日志章节，仪表盘里因此是空的。现在两个文件同源，集成检查会校验两边的最新版本号一致，防止发版时只改一边
-
-### 0.4.2 (2026-10-13)
-
-- 新增服务端健康看门狗（默认关闭）。配置 `health_watch_umo` 后，插件会每 5 分钟探一次
-  自建源的健康接口，**连续三次异常或服务端缓存过期时私聊告警**，恢复后再通知一次。
-- 盯的是 `last_error` 而不是 `stale`：服务端刷新失败会保留上一份缓存，`stale` 要等
-  一小时才翻，而 `last_error` 在第一次失败时就写上了，能提前约 35–50 分钟发现。
-- `server/README.md` 的排障指引改指 `/var/log/arksource.log`（journald 在该主机读不到）。
-
-### 0.4.1 (2026-10-13)
-
-- 修复定时任务可能被静默跳过的问题：APScheduler 的 `misfire_grace_time` 默认仅 1 秒，
-  事件循环被渲染占用超过 1 秒时该次执行会被丢弃——公告推送会因此晚一个轮询周期，
-  每日签到甚至可能整天不执行。现在签到给 1 小时宽限，理智与公告轮询各给 5 分钟。
-- 启动日志现在也会报告公告轮询的间隔。
-
-### 0.4.0 (2026-10-12)
-
-- 公告推送默认改用自建的森空岛「官方」栏目源，内容比官网公告更全：新增官方
-  PV / EP、干员展示、服饰、家具、OST 等官网不发布的动态。
-- 视频类动态以封面图 + 标题 + 正文摘要推送，不下载视频文件、不附原文链接。
-- 自建源某次轮询失败时按配置的重试间隔依次重试，全部失败才向订阅者告警并
-  自动降级到官网公告源；降级期间每次轮询都会探测自建源，恢复后自动切回并
-  再次通知。
-- 新增公告推送排除关键词，默认排除签到福利、周记表、每日谜题、创作集锦、
-  模组/工具更新、有奖活动等社区向内容。
-- 自建源可自行部署，见 `server/README.md`。
-
-### 0.3.9 (2026-10-10)
-
-- 🐛 **抽卡分析改为按单个卡池分别统计**：原先把同一**类型**的多个卡池合并成一个区块（例如把 `NORM_74_0_5` 与 `NORM_76_0_3` 并成一段「标准寻访」）。而轮换类卡池（常驻标准、单 UP、双 UP）在游戏数据里**共用同一个通用名**（如「适合多种场合的强力干员」），合并后每个池子的明细行名字完全相同 —— 看起来就像「两个卡池的记录被混在一起」。现在**每个卡池独立成段**，各自计算保底、平均出六与评级
-- 🐛 **修复抽卡记录时间戳误判**：官方接口返回的是**毫秒**时间戳（13 位），而代码按**秒**解析，`datetime` 直接溢出后被异常分支吞掉，导致**所有日期显示为空**（卡片上的时间范围、`ark抽卡记录` 的日期都受影响）。现按位数自动归一化，秒与毫秒都能正确解析
-- ✨ **新增干员名字表**：每段现在显示该卡池的 **UP 六星干员**（如 `UP 林 / 娜仁图亚`），即使是通用名的轮换池也能一眼分辨。名字表来自 `character_table.json`（14 MB，jsDelivr gzip 后约 490 KB），插件**只保留并缓存 `id → 名字` 的紧凑表（约 48 KB）**，不会把大文件写到磁盘；不依赖账号已持有干员，因此**新干员也能显示名字**
-- ✨ 每段显示卡池的**开放时间范围**
-- 🐛 **UP 名单缺失时说明具体原因**：原先统一显示含糊的「该卡池族没有可用的 UP 名单」。现在按卡池类型区分，例如「定向甄选由玩家自选 UP 干员，官方数据不含固定 UP 名单」与「数据源未收录常驻标准寻访的 UP 干员」。需要说明的是，**定向甄选本来就不存在固定 UP 名单**（由玩家自选），所以不做 UP / 歪判定是正确行为，而非数据缺失
-
-### 0.3.8 (2026-10-09)
-
-- 🐛 **修复公告推送把几个月前的旧条目当成「新公告」**（[#2](https://github.com/Siq5005/astrbot_plugin_arknights/issues/2)），共四处改动：
-
-  - **公告源改用 `LATEST` 分组**：原先取 `ANNOUNCEMENT + ACTIVITY + NEWS` 三组并集。官网每个分类各自有几百条历史、页面只渲染各自最新的 12 条，于是拿到的是横跨数月乃至去年的约 36 条。`LATEST` 才是官网定义的「最新 12 条」（`total=12, end=true`）
-  - **修复列表解析越界**：原先从分组标记一直扫描到页面末尾，会把**后续所有分组**的条目一并吞掉 —— 这才是「36 条」的真正来源。现在按各分组自己的 `total` / `end` 字段定位列表结束（此问题由 #2 的排查顺带暴露）
-  - **新增 24 小时推送窗口**（`announce_max_age_hours`，默认 24）：只推送发布时间在窗口内的公告，杜绝窗口边缘的旧条目被晚推
-  - **公告水位线改为落盘**：原先以内存中的 id 集合判断新旧、重启即丢状态。现在持久化时间水位线，重启既不重推已发出的，也不会丢掉停机期间到达的新公告
-
-### 0.3.7 (2026-09-23)
-
-- 🐛 **修复群聊理智提醒不显示是谁的账号**（[#1](https://github.com/Siq5005/astrbot_plugin_arknights/issues/1)）：原先推送文案固定为「理智已回满（x / y），记得清体力。」，在群里完全看不出是谁的提醒。现在**写明角色名**（如 `测试账号#0000 的理智已回满…`）并在群聊中 **@ 订阅者本人**；私聊不加 @（无意义）
-
-### 0.3.6 (2026-09-17)
-
-- ✨ **公告订阅推送附带详情卡**：原先只推送标题与时间，而公告正文主要就是图片，等于把内容丢了。现在新公告会渲染成详情卡（与 `ark公告 <编号>` 同一张卡，含官方配图）后推送，前 `announce_push_cards` 条（默认 3）出卡，其余保留标题列表
-- 📌 **说明公告源**：公告来自鹰角官网 `ak.hypergryph.com`。森空岛**没有**明日方舟公告接口（[社区 API 文档](https://github.com/ProbiusOfficial/Skland_API) 收录的只有账号、Cred、角色绑定、签到与玩家数据），终末地插件用的也是第三方协议终端而非森空岛
-
-### 0.3.5 (2026-09-17)
-
-- 🔧 **适配插件市场日志规范**：市场要求插件的 logger 必须且只能从 `astrbot.api` 导入，禁止使用 `logging.getLogger`。`core/` 下的模块原先用标准库日志，现已统一整改：
-
-  - `core/gamedata.py`、`store.py`、`render.py`、`gacha.py`、`gacha_store.py` 改为 `from astrbot.api import logger`
-  - `core/skland.py`、`hypergryph.py`、`announce.py` 的 logger 属**从未使用的死代码**（这三处原本定义了 logger 却一次都没调用），直接移除
-
-  整个仓库现已无任何 `logging` 引用。为保持单测可在不安装 AstrBot 的情况下运行，`tests/conftest.py` 在框架缺失时注入一个空的 logger 桩；集成检查仍走真实 AstrBot 以验证真实导入路径
-
-### 0.3.4 (2026-09-17)
-
-- 🐛 **修复扫码绑定偶发失败**：`poll_qr` 只把 `status=100`（未扫码）当作等待，其余非 0 状态一律当错误抛出。但用户扫码后接口会返回 `{"status": 101, "msg": "已扫码待确认"}` —— 这是**正常的中间状态**（还需在 APP 里点确认），却被判为失败并立即中止，用户看到「扫码登录失败：已扫码待确认」。现在**任何非 0 状态都保持轮询**，由 120 秒超时兜底；只有 `status=0` 才算成功
-  之前偶发成功是因为轮询每 2 秒一次，若用户在两次轮询之间就完成确认，会直接看到成功状态
-
-### 0.3.3 (2026-09-17)
-
-- 🐛 **修复签到恒返回 `400 Bad Request`**：`core/skland.py` 里只有签到这一个请求用原始 body 发送（`content=`），而 httpx 只在 `json=` 时才自动补 `Content-Type`。缺这个头会被森空岛判为请求非法，于是**签到单独失败、其它接口全部正常**。签名请求现在带 body 时显式补 `Content-Type: application/json`
-- 🐛 **失败原因不再被吞掉**：原来 4xx 直接 `raise_for_status()`，森空岛在响应体里给出的真实原因（如「登录状态已失效」）被丢弃，用户只看到无意义的 `400 Bad Request`。现在 4xx 会先解析响应体，优先透出森空岛自己的 `message`，取不到时才回退到状态码
-
-### 0.3.2 (2026-09-16)
-
-- 🎨 **卡片视觉改版**：每张卡片改为**独立配色主题**，不再共用单一琥珀色，替换 0.3.0 引入的水印 / 暗角 / 辉光方案。新增 `--theme` / `--theme-2` / `--theme-soft` 三件套，`.card` 内 `--accent` 直接取 `--theme`，主题类由渲染器按模板名自动注入，现覆盖全部 13 张卡片
-- 🎨 **干员瓦片按稀有度着色**：渲染时给瓦片加 `rarity-{星级}` 类（4★ / 5★ / 6★ 各有配色），星级数据由 `core/cards.py` 与 `core/gacha.py` 一并提供
-- 🎨 排版与结构刷新：卡片圆角、顶部主题双色条、右上角旋转装饰框、面板顶部主题渐变条、分区标题改菱形标记，底色改为 `#151824 → #0b0d14` 渐变 + 48px 蓝图网格
-
-### 0.3.1 (2026-09-16)
-
-- 🐛 **修复 `ark绑定` 双回复**：二维码为拿到 `message_id`（用于过期撤回）经平台客户端直发，绕过了 AstrBot 的发送登记，框架认为本条消息什么都没发出，主管道 LLM 于是又答了一句。现在发送成功后显式 `stop_event()`；扫码结果的「绑定成功 / 已过期」通知走 `context.send_message`，与事件解耦，不受影响
-
-### 0.3.0 (2026-09-16)
-
-首个插件市场发布版。
-
-- 🔒 **指令前缀由 `方舟` 改为 `ark`**，与终末地等插件彻底隔离
-- 💬 **群聊全面开放**：绑定与订阅均可在群聊使用，推送目标为发起指令的那个会话；群聊扫码会附上凭证警告
-- 📢 **官方公告改用官网数据源**：原游戏内配置自 2025-05 起已停止更新（列表停留在一年多前）；详情改为渲染卡片，保留官方富文本排版与内嵌配图
-- 💾 **抽卡记录本地持久化**：增量合并并按 `(卡池类别, 时间, 位置)` 去重，历史只增不减；新增 `ark抽卡分析 同步`（别名 `ark抽卡同步`）与 `ark抽卡重置`
-- 🎨 卡片背景改为多层 CSS 装饰（蓝图网格 / 暗角 / 辉光 / 徽记水印 / 分卡主题），无位图素材
-- 🐛 修复长卡片渲染截断：超过 Chromium 16384px 纹理上限时自动降级为 1x
-- 📸 README 补齐 13 张实际渲染预览图（原生 1800px）
-- 🛠️ 面向插件市场：`metadata.yaml` 补全字段、作者署名统一为 **Coe**、集成检查加入版本与署名一致性断言
-
-### 0.2.0 (2026-09-16)
-
-- ✨ **抽卡分析**：官方抽卡记录导入，按卡池族分别统计（平均出六 / 平均 UP / 总抽数 / 当前保底），六星序列、UP / 歪判定与欧非评级
-- 🐛 **统计修正**：去重键加入 gacha category（原先跨类别游标相同会丢记录）；UP 名单只取 `upCharInfo`（原先把 `availCharInfo` 当 UP，导致歪恒为 0）；保底与平均改为按卡池族统计（原先跨卡池混算）
-- ✨ 日常玩法：基建、剿灭、集成战略、任务、公开招募
-- ✨ 便签新增助理立绘、签名、干员数与时装数分列
-- 🎨 全部卡片按明日方舟 UI 重绘：近黑底 + 琥珀强调、角标括线、危险条纹、`//` 分区标题
-- 🖼️ 接入干员立绘 / 头像、职业徽章、稀有度 / 精英化 / 潜能标记、基建设施图标、时装立绘
-- ✨ 漏写 `~` 唤醒前缀时主动提示正确写法
-
-### 0.1.0 (2026-09-16)
-
-- ✨ 首个版本：扫码绑定、便签、理智、签到、干员图鉴与详情、帮助菜单
-- ✨ 理智回满推送、群签到通知
-- 🎨 Playwright + Jinja2 卡片渲染基座
-
-</details>
-
----
 
 ## 🙏 鸣谢
 

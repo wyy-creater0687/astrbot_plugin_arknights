@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from framework_stub import ensure_framework_logger
 
 ensure_framework_logger()
-from dps_tool import parse_total_damage, total_damage_ranks  # noqa: E402
+from core.dps_tool import parse_total_damage, total_damage_ranks  # noqa: E402
 
 ROWS = [
     {"干员": "甲3技能", "总伤": "143323"},

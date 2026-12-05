@@ -1,3 +1,4 @@
+# ---- Python / 工具链 ----
 __pycache__/
 *.pyc
 .venv/
@@ -5,14 +6,9 @@ __pycache__/
 node_modules/
 .ruff_cache/
 .pytest_cache/
+.DS_Store
 
-# Agent planning artifacts: kept on disk, never published.
-# They carry local recon notes (host IPs, machine specs, upstream probe results)
-# that do not belong in a public plugin repository.
-docs/superpowers/
-docs/specs/
-
-# Local accounts, runtime data and secrets
+# ---- 本地运行数据与凭证（绝不入库）----
 .env
 .env.*
 users.json
@@ -22,18 +18,14 @@ gacha.json
 *.log
 render_cache/
 plugin_data/
-*.bak
-.DS_Store
-
-# Runtime output and dated source backups
-# data/ 里的静态资源随源码发布；只有 AstrBot 全局配置（含面板密码与平台 token）
-# 继续留在服务器本地，不进入仓库。
 data/cmd_config.json
+
+# ---- 备份与打包产物 ----
 *.bak
-*.bak-*
 *.bak_*
+*.bak-*
 *.zip
 
-# Local build artifacts and dated source backups
-*.zip
-*.bak_*
+# ---- 本地代理/规划笔记（含主机与探针信息，不对外）----
+docs/superpowers/
+docs/specs/
