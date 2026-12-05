@@ -1,4 +1,4 @@
-## 未发布
+## 1.1.7 · 2026-12-05
 
 - 结构调整：`main.py` 4471 → 2479 行。常量移到 `core/constants.py`，处理函数按功能拆成
   `handlers/{garrison,bind,announce,gacha,render}.py` 五个 mixin，`ArknightsPlugin` 只保留
@@ -6,8 +6,11 @@
 - 渲染效率：模板高度记忆（长卡片第二次起直接 1x，省掉一次整轮重渲染）；浏览器上下文跨渲染复用；
   渲染结果缓存 15s → 90s。实测同一张 15 局战绩卡（内容每次不同，必定不走缓存）稳态 0.95s → 0.89s，
   首帧 2.66s 持平。
-- 测试：246 passed（与拆分前一致）；`tests/test_counts.py` 里读取 `_render` 源码的用例改指向
-  `handlers/render.py`；`integration_check` 的 26 条指令、51 个拦截器名全 PASS。
+- 修复榜单残留：全量采集只按 owner 过滤缓存，解绑后的角色会一直挂在榜上（本地多出 1 行僵尸数据）。
+  新增 `core.garrison.drop_unbound_rows()` 按绑定库的 uid 集合过滤，并在全量分支调用。
+- 隐私：测试夹具与 13 张预览图改用假账号（`测试账号#0000`），仓库历史整体重写，
+  不再包含真实昵称与 QQ 号；新增 `tests/test_private_data.py` 防回归。
+- 测试：250 passed；`integration_check` 的 26 条指令、51 个拦截器名全 PASS。
 
 ## 1.1.6 · 2026-12-05
 

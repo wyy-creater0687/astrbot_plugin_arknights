@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.6-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.7-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -416,6 +416,15 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.7 (2026-12-05)
+
+- 🧱 结构调整：`main.py` 4471 → 2479 行，常量搬到 `core/constants.py`，处理函数按功能拆成
+  `handlers/{garrison,bind,announce,gacha,render}.py` 五个 mixin
+- ⚡ 渲染优化：长卡片模板高度记忆（第二次起直接 1x）、浏览器上下文复用、结果缓存 15s → 90s
+- 🐛 修复榜单残留：解绑后的角色不再永久挂在排名里
+- 🔒 隐私：测试与预览图改用假账号，仓库历史重写，不再含真实昵称与 QQ 号
+- ✅ 250 项测试通过
 
 ### 1.1.6 (2026-12-05)
 
