@@ -1,5 +1,6 @@
 """Offline tests using only the supplied rendered fixture."""
 
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -11,11 +12,34 @@ from framework_stub import ensure_framework_logger
 ensure_framework_logger()
 from core.dps_tool import COLUMNS, parse_rank_html, query  # noqa: E402
 
+def _fixture_path():
+    """Locate the rendered arkdps snapshot; skip when it is not available.
+
+    The file used to live at a hard-coded Windows path on the original author's
+    machine, which made these tests fail on every other machine (including CI
+    and the deployment server) with FileNotFoundError. Look for a repo-local
+    copy or an env override first, and skip instead of failing when absent.
+    """
+    candidates = [
+        Path(__file__).parent / "fixtures" / "arkdps_fixture.html",
+        Path(__file__).parents[1] / "tests" / "fixtures" / "arkdps_fixture.html",
+    ]
+    override = os.environ.get("ARKDPS_FIXTURE")
+    if override:
+        candidates.insert(0, Path(override))
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    raise unittest.SkipTest(
+        "缺少 arkdps 渲染快照（可用 ARKDPS_FIXTURE 指定路径）"
+    )
+
+
 
 class RankTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.html = Path(r"E:\GPT工作区\arkdps_fixture.html").read_text(encoding="utf-8")
+        cls.html = _fixture_path().read_text(encoding="utf-8")
         cls.rows = parse_rank_html(cls.html)
 
     def test_parse(self):
@@ -80,7 +104,7 @@ class CacheTests(unittest.IsolatedAsyncioTestCase):
         from core import dps_tool
 
         rows = parse_rank_html(
-            Path(r"E:\GPT工作区\arkdps_fixture.html").read_text(encoding="utf-8")
+            _fixture_path().read_text(encoding="utf-8")
         )
         with tempfile.TemporaryDirectory(
             dir=Path(__file__).resolve().parent

@@ -1,3 +1,9 @@
+"""渲染器输出的格式与体积约束。
+
+渲染器统一输出 JPEG（为了压体积、加快 QQ 上传），这里锁住这个行为，
+而不是旧版的「按大小在 PNG / JPEG 之间切换」。
+"""
+
 import asyncio
 from unittest.mock import AsyncMock, Mock
 
@@ -28,13 +34,9 @@ def test_max_card_px_is_conservative():
     assert render.MAX_CARD_PX <= 30000
 
 
-@pytest.mark.parametrize(
-    ("height", "png_bytes", "suffix"),
-    [(8000, None, ".png"), (8001, None, ".jpg"),
-     (100, 5 * 1024 * 1024, ".png"),
-     (100, 5 * 1024 * 1024 + 1, ".jpg")],
-)
-def test_render_output_format(tmp_path, monkeypatch, height, png_bytes, suffix):
+@pytest.mark.parametrize("height", [100, 8000])
+def test_render_output_is_jpeg(tmp_path, monkeypatch, height):
+    """不管卡片多高，截图都按 JPEG 落盘，且文件非空。"""
     (tmp_path / "test.html").write_text("<div>test</div>", encoding="utf-8")
     renderer = render.Renderer(tmp_path, tmp_path / "cache")
     page = AsyncMock()
@@ -45,24 +47,22 @@ def test_render_output_format(tmp_path, monkeypatch, height, png_bytes, suffix):
     page.count.return_value = 0
 
     async def screenshot(**kwargs):
-        assert kwargs["type"] == "png"
-        path = tmp_path / kwargs["path"]
-        Image.new("RGBA", (100, height), (100, 120, 140, 255)).save(path, "PNG")
-        if png_bytes is not None:
-            with path.open("ab") as stream:
-                stream.write(b"\0" * (png_bytes - path.stat().st_size))
+        assert kwargs["type"] == "jpeg"
+        assert 1 <= kwargs["quality"] <= 100
+        Image.new("RGB", (100, height), (100, 120, 140)).save(
+            kwargs["path"], "JPEG"
+        )
 
     page.screenshot.side_effect = screenshot
     renderer.start = AsyncMock(return_value=True)
     renderer._browser = AsyncMock()
     renderer._load_card_page = AsyncMock(return_value=page)
     monkeypatch.setattr(render, "decorate_html", AsyncMock())
+
     output = asyncio.run(renderer.render_html("test.html", {}))
     assert output is not None
-    assert output.suffix == suffix
+    assert output.suffix == ".jpg"
+    assert output.stat().st_size > 0
     with Image.open(output) as image:
-        assert image.format == ("JPEG" if suffix == ".jpg" else "PNG")
+        assert image.format == "JPEG"
         assert image.size == (100, height)
-    if suffix == ".jpg":
-        assert output.stat().st_size < 6 * 1024 * 1024
-        assert output.with_suffix(".png").exists()

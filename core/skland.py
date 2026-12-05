@@ -544,7 +544,11 @@ class SklandClient:
                 payload = None
             if isinstance(payload, dict):
                 detail = str(payload.get("message") or payload.get("msg") or "")
-            raise SklandError(detail or f"请求失败: HTTP {resp.status_code}")
+            if detail:
+                # 保留服务端给的原因，但把状态码也带上：日志和
+                # 用户反馈里少一句「HTTP 405」排查会难很多。
+                raise SklandError(f"{detail}（HTTP {resp.status_code}）")
+            raise SklandError(f"请求失败: HTTP {resp.status_code}")
 
         try:
             return resp.json()
