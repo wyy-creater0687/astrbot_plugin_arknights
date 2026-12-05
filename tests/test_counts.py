@@ -141,7 +141,9 @@ class RosterHandlerTests(unittest.IsolatedAsyncioTestCase):
         import asyncio
         from unittest.mock import AsyncMock, patch
 
-        source = ast.parse((Path(__file__).parents[1] / "main.py").read_text("utf-8"))
+        source = ast.parse(
+            (Path(__file__).parents[1] / "handlers" / "render.py").read_text("utf-8")
+        )
         node = next(
             n
             for n in ast.walk(source)

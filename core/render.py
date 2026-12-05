@@ -43,7 +43,7 @@ MIRROR_HOSTS = frozenset(
 MIRROR_BLOCK_SECONDS = 600
 
 # Identical cards requested again within this window reuse the previous image.
-RENDER_CACHE_TTL = 15.0
+RENDER_CACHE_TTL = 90.0
 # JPEG cards keep QQ uploads small.  82 is still clean for the 1000px CSS
 # layout at 1.5x, while cutting the multi-megabyte long cards substantially.
 JPEG_QUALITY = 82
@@ -83,6 +83,10 @@ TALL_PAGE_CSS_HEIGHT = 4000
 # upload anyway, so such announcements are sent as their original artwork
 # instead of a composite card.
 MAX_CARD_PX = 30000
+
+# 每个模板最近一次测得的 CSS 高度。长卡片（战绩长图、干员图鉴）第一次按 1.5x
+# 渲染后发现过高又要整轮重渲染，记住高度后第二次起直接 1x。
+TEMPLATE_HEIGHT_MEMO: dict[str, float] = {}
 
 
 def _capture_is_usable(path: Path) -> bool:
@@ -633,6 +637,23 @@ class Renderer:
             "(element, style) => Object.assign(element.style, style)", style
         )
 
+    async def _shared_browser_context(self, scale: float):
+        """按缩放比例复用浏览器上下文，省掉每张卡片一次 new_context 的开销。"""
+        cached = getattr(self, "_ctx", None)
+        if cached is not None and getattr(self, "_ctx_scale", None) == scale:
+            return cached
+        if cached is not None:
+            try:
+                await cached.close()
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("关闭旧上下文失败: %s", exc)
+        options = {"device_scale_factor": scale, "viewport": {"width": 1000, "height": 800}}
+        if self.proxy_url:
+            options["proxy"] = {"server": self.proxy_url}
+        self._ctx = await self._browser.new_context(**options)
+        self._ctx_scale = scale
+        return self._ctx
+
     async def _load_card_page(self, context, html, timeout_ms=None):
         await context.route("**/*", self._cached_image_route)
         page = await context.new_page()
@@ -680,15 +701,20 @@ class Renderer:
             return None
 
         self._prune_cache()
+        memo_height = TEMPLATE_HEIGHT_MEMO.get(template_name, 0.0)
+        start_at_one_x = bool(
+            memo_height
+            and (
+                memo_height > TALL_PAGE_CSS_HEIGHT
+                or memo_height * DEVICE_SCALE_FACTOR > MAX_TEXTURE_PX
+            )
+        )
+        scale = 1 if start_at_one_x else DEVICE_SCALE_FACTOR
         output = self.cache_dir / f"render_{uuid.uuid4().hex[:8]}.jpg"
         page = None
         context = None
         try:
-            context = await self._browser.new_context(
-                device_scale_factor=DEVICE_SCALE_FACTOR,
-                **({"proxy": {"server": self.proxy_url}} if self.proxy_url else {}),
-                viewport={"width": 1000, "height": 800},
-            )
+            context = await self._shared_browser_context(DEVICE_SCALE_FACTOR if not start_at_one_x else 1)
             page = await self._load_card_page(
                 context, html, 115000 if template_name == "operator_list.html" else None
             )
@@ -697,6 +723,8 @@ class Renderer:
             # Measure first and drop to 1x when the page is too tall, or when a
             # card is simply long enough to threaten memory on a small VPS.
             box = await page.locator("body > *").first.bounding_box()
+            if box:
+                TEMPLATE_HEIGHT_MEMO[template_name] = float(box["height"])
             if box and (
                 box["height"] > TALL_PAGE_CSS_HEIGHT
                 or box["height"] * DEVICE_SCALE_FACTOR > MAX_TEXTURE_PX
@@ -706,12 +734,7 @@ class Renderer:
                     box["height"],
                 )
                 await page.close()
-                await context.close()
-                context = await self._browser.new_context(
-                    device_scale_factor=1,
-                    viewport={"width": 1000, "height": 800},
-                    **({"proxy": {"server": self.proxy_url}} if self.proxy_url else {}),
-                )
+                context = await self._shared_browser_context(1)
                 page = await self._load_card_page(
                     context,
                     html,
@@ -779,8 +802,4 @@ class Renderer:
                     await page.close()
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("关闭页面失败: %s", exc)
-            if context is not None:
-                try:
-                    await context.close()
-                except Exception as exc:  # noqa: BLE001
-                    logger.debug("关闭上下文失败: %s", exc)
+            # 上下文是跨渲染复用的，不在这里关闭；浏览器重启时会随之重建。

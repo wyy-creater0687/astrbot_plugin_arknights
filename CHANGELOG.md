@@ -1,3 +1,14 @@
+## 未发布
+
+- 结构调整：`main.py` 4471 → 2479 行。常量移到 `core/constants.py`，处理函数按功能拆成
+  `handlers/{garrison,bind,announce,gacha,render}.py` 五个 mixin，`ArknightsPlugin` 只保留
+  编排与入口；拦截器的命令名扫描从「本模块」放宽到「本包」，拆分后仍能覆盖全部 51 个名字。
+- 渲染效率：模板高度记忆（长卡片第二次起直接 1x，省掉一次整轮重渲染）；浏览器上下文跨渲染复用；
+  渲染结果缓存 15s → 90s。实测同一张 15 局战绩卡（内容每次不同，必定不走缓存）稳态 0.95s → 0.89s，
+  首帧 2.66s 持平。
+- 测试：246 passed（与拆分前一致）；`tests/test_counts.py` 里读取 `_render` 源码的用例改指向
+  `handlers/render.py`；`integration_check` 的 26 条指令、51 个拦截器名全 PASS。
+
 ## 1.1.6 · 2026-12-05
 
 - 修复 `arkmaa` 永远只回「暂时无法取得最新下载直链」：HiWiki 镜像不管 `Accept-Encoding` 怎么写都返回 Brotli，环境里没有解码器，`MAAMirror.latest()` 直接抛 `ValueError: Brotli decoder is not available`。`requirements.txt` 钉上 `brotli>=1.1.0`，请求显式声明 `gzip, deflate, br`，缺解码器时抛出可操作的提示。修好后实测直链可下（HTTP 206）。

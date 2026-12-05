@@ -1,0 +1,959 @@
+"""GarrisonMixin：从 main.py 拆出的处理函数。"""
+
+from __future__ import annotations
+
+from ..core.constants import (  # noqa: F401
+    BOND_RANK_CACHE_TTL,
+    BOND_RANK_DEFAULT,
+    BOND_RANK_MAX,
+    GARRISON_PAGE_SIZE,
+    GARRISON_SINGLE_PAGE_LIMIT,
+    NO_BINDING_TEXT,
+    PLUGIN_NAME,
+    RANK_CACHE_VERSION,
+)
+from ..core.garrison import GarrisonClient
+from ..core.garrison import GarrisonError
+from ..core.garrison import MAX_HISTORY
+from ..core.garrison import build_context
+from ..core.garrison import build_maps
+from ..core.garrison import build_note_context as build_garrison_note_context
+from ..core.garrison import current_streak
+from ..core.garrison import game_bond_rows
+from ..core.skland import SklandError
+from astrbot.api import logger
+from astrbot.api.event import AstrMessageEvent
+from astrbot.api.event import filter
+from astrbot.api.message_components import Image
+from astrbot.api.message_components import Node
+from astrbot.api.message_components import Nodes
+from astrbot.api.message_components import Plain
+from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+import asyncio
+import json
+import random
+import re
+import time
+
+
+class GarrisonMixin:
+    def _load_garrison_best(self) -> dict[str, int]:
+        """Return remembered best solo protocol levels keyed by role uid."""
+        try:
+            data = json.loads(self._garrison_best_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        best: dict[str, int] = {}
+        for uid, value in data.items():
+            try:
+                best[str(uid)] = int(value)
+            except (TypeError, ValueError):
+                continue
+        return best
+
+    def _save_garrison_best(self, best: dict[str, int]) -> None:
+        """Persist remembered best solo protocol levels."""
+        try:
+            self._garrison_best_path.parent.mkdir(parents=True, exist_ok=True)
+            self._garrison_best_path.write_text(
+                json.dumps(best, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            logger.warning("Failed to save garrison best records", exc_info=True)
+
+    def _load_garrison_rank(self) -> dict[str, dict[str, Any]]:
+        """Return cached garrison trophy rows keyed by role uid."""
+        try:
+            data = json.loads(self._garrison_rank_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        rows: dict[str, dict[str, Any]] = {}
+        for uid, row in data.items():
+            if isinstance(row, dict) and row.get("trophy") is not None:
+                rows[str(uid)] = row
+        return rows
+
+    def _save_garrison_rank(self, rows: dict[str, dict[str, Any]]) -> None:
+        """Persist the garrison trophy ranking cache."""
+        try:
+            self._garrison_rank_path.parent.mkdir(parents=True, exist_ok=True)
+            self._garrison_rank_path.write_text(
+                json.dumps(rows, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            logger.warning("Failed to save garrison rank cache", exc_info=True)
+
+    def _garrison_bonds_file(self) -> Path:
+        """File holding every bond name the guide exposes, for command parsing."""
+        return (
+            Path(get_astrbot_plugin_data_path())
+            / PLUGIN_NAME
+            / "garrison_bonds.json"
+        )
+
+    def _load_garrison_bonds(self) -> list[str]:
+        """Return the cached bond-name list used to validate bare commands."""
+        try:
+            data = json.loads(self._garrison_bonds_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(data, list):
+            return []
+        return [str(name) for name in data if str(name)]
+
+    def _save_garrison_bonds(self, names: list[str]) -> None:
+        """Persist the guide's bond names so bare commands can be validated."""
+        try:
+            path = self._garrison_bonds_file()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                json.dumps(sorted(set(names)), ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            logger.warning("Failed to save garrison bond names", exc_info=True)
+
+    @filter.llm_tool(name="garrison_trophy_override")
+    async def garrison_trophy_override(
+        self,
+        event: AstrMessageEvent,
+        action: str,
+        value: int = 0,
+        target: str = "",
+    ):
+        """调整卫戍排名里某个角色显示的奖杯数（仅管理员可用，不影响森空岛真实数据）。
+
+        Args:
+            action (str): "toggle" 在覆盖值与森空岛真实值之间来回切换；"set" 设置新的覆盖值（必须同时给出 value）。
+            value (int): 仅 action="set" 时使用，要显示的奖杯数。
+            target (str): 角色名，默认「爱卡队友牌」。
+
+        Returns:
+            str: 操作后的显示状态说明。
+        """
+        allowed = {"2966258135", "AC4951655ABFDE8295789753C99B560B"}
+        sender = str(event.get_sender_id() or "")
+        is_admin = False
+        try:
+            is_admin = bool(event.is_admin())
+        except Exception:  # noqa: BLE001
+            is_admin = False
+        if sender not in allowed and not is_admin:
+            logger.warning("[trophy] 非管理员尝试修改奖杯显示: %s", sender)
+            return "只有管理员可以修改卫戍排名的奖杯显示。"
+
+        targets = self._load_trophy_override()
+        action = (action or "").strip().lower()
+        name = (target or "爱卡队友牌").strip()
+
+        if action == "list":
+            if not targets:
+                return "当前没有修改任何人的奖杯显示。"
+            lines = [
+                "%s：%s 杯（%s）"
+                % (n, i["value"], "生效中" if i.get("active") else "已恢复真实值")
+                for n, i in targets.items()
+            ]
+            return "当前覆盖状态：\n" + "\n".join(lines)
+
+        if action == "set":
+            if not value:
+                return "需要先告诉我要显示的奖杯数（整数）。"
+            targets[name] = {"value": int(value), "active": True}
+            self._save_trophy_override(targets)
+            return (
+                f"已把「{name}」的奖杯显示改为 {value}（只改显示，森空岛数据未变），"
+                "榜单会按新数值重排。"
+            )
+
+        if action == "toggle":
+            item = targets.get(name)
+            if item is None:
+                # 允许只报名字就回退到默认那个人
+                if not target and targets:
+                    name = next(iter(targets))
+                    item = targets[name]
+            if item is None:
+                return f"「{name}」还没设过覆盖值，先说一个你想显示的杯数。"
+            item["active"] = not bool(item.get("active"))
+            targets[name] = item
+            self._save_trophy_override(targets)
+            if item["active"]:
+                return f"已恢复覆盖：「{name}」显示 {item['value']} 杯。"
+            return f"已恢复真实数据：「{name}」现在显示森空岛实际奖杯。"
+
+        return "未知操作，支持 set（改成多少）/ toggle（改回来）/ list（看当前）。"
+
+    async def _collect_garrison_rank(
+        self,
+        force: bool = False,
+        owner_keys: set[str] | None = None,
+        ttl: int | None = None,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Collect trophy totals for stored Arknights bindings.
+
+        Args:
+            force: Refresh every entry even when the cache is still fresh.
+            owner_keys: When given, only bindings owned by these store keys
+                (QQ numbers / openids) are considered — this is how the group
+                ranking narrows the pool to the current group.
+            ttl: Cache lifetime in seconds; defaults to six hours. The bond
+                ranking passes a short TTL so a game played minutes ago still
+                shows up on its board.
+
+        Returns:
+            Ordered rows and the refresh timestamp.
+        """
+        cache = self._load_garrison_rank()
+        now = int(time.time())
+        ttl = int(ttl if ttl is not None else 6 * 3600)
+        rows: dict[str, dict[str, Any]] = {}
+        stale: dict[str, dict[str, Any]] = {}
+        for uid, row in cache.items():
+            owner = str(row.get("owner") or "")
+            if owner_keys is not None and owner not in owner_keys:
+                continue
+            if not force and now - int(row.get("updated_at") or 0) < ttl and int(row.get("v") or 0) >= RANK_CACHE_VERSION:
+                rows[uid] = row
+            else:
+                stale[uid] = row
+
+        users = await self.store.all_users()
+        if owner_keys is not None:
+            users = {
+                key: value for key, value in users.items() if key in owner_keys
+            }
+        # 全量排名要给每个绑定各发几个请求，并发压太高会撞上森空岛限流（用户
+        # 看到的就是「请求失败: HTTP 405」）。凭证和 guide resource 都不再按账号
+        # 重复取（它们本来就和账号无关），实际只剩一个 history-log，4 并发 +
+        # 很小的抖动就够快，也不至于打满网关。
+        semaphore = asyncio.Semaphore(4)
+        bonds_written = False
+        # 一次采集内共享的赛季资源表：所有账号拿到的是同一份，重复取纯属浪费。
+        shared_resource: dict[str, Any] = {}
+        resource_lock = asyncio.Lock()
+
+        async def crawl_resource(cred) -> dict[str, Any] | None:
+            """Fetch the guide resource once per crawl and share it."""
+            if "data" in shared_resource:
+                return shared_resource["data"]
+            async with resource_lock:
+                if "data" not in shared_resource:
+                    try:
+                        shared_resource["data"] = await self.skland.get_garrison_resource(
+                            cred
+                        )
+                    except (SklandError, GarrisonError) as exc:
+                        logger.debug("[卫戍排名] 赛季资源获取失败: %s", exc)
+                        return None
+                return shared_resource.get("data")
+
+        credentials = getattr(self, "_credential_cache", None)
+        if credentials is None:
+            self._credential_cache = credentials = {}
+
+        async def crawl_credential(token: str):
+            """Reuse a credential for ten minutes instead of re-granting it."""
+            key = ("", token)
+            now_ts = time.time()
+            stored = credentials.get(key)
+            if stored and stored[0] > now_ts:
+                return stored[1]
+            cred = await self.skland.get_credential(
+                await self.skland.get_authorization(token)
+            )
+            if len(credentials) > 200:
+                credentials.clear()
+            credentials[key] = (now_ts + 600, cred)
+            return cred
+
+        async def fetch_user(owner: str, user: dict[str, Any]) -> None:
+            nonlocal bonds_written
+            try:
+                cred = await crawl_credential(str(user.get("token") or ""))
+            except SklandError as exc:
+                logger.debug("[卫戍排名] 凭证失效: %s", exc)
+                return
+            for binding in user.get("bindings") or []:
+                uid = str(binding.get("uid") or "")
+                if not uid or uid in rows:
+                    continue
+                async with semaphore:
+                    # 每个账号之间错开一点，避免同时打满网关触发限流。
+                    await asyncio.sleep(random.uniform(0.05, 0.2))
+                    try:
+                        resource = await crawl_resource(cred)
+                        if resource is None:
+                            resource, records = await GarrisonClient(
+                                self.skland
+                            ).fetch(cred, uid)
+                        else:
+                            _, records = await GarrisonClient(self.skland).fetch(
+                                cred, uid, resource=resource
+                            )
+                    except (SklandError, GarrisonError) as exc:
+                        logger.debug("[卫戍排名] %s 查询失败: %s", uid, exc)
+                        continue
+                    avatar = str((cache.get(uid) or {}).get("avatar") or "")
+                    if not avatar:
+                        # 头像几乎不变，缓存里有就不再请求 player/info。
+                        try:
+                            info = await self.skland.get_player_info(cred, uid)
+                            avatar = str(
+                                ((info or {}).get("status") or {})
+                                .get("avatar", {})
+                                .get("url")
+                                or ""
+                            )
+                        except (SklandError, KeyError, TypeError, AttributeError) as exc:
+                            logger.debug("[卫戍排名] %s 头像获取失败: %s", uid, exc)
+                    if not bonds_written:
+                        # 盟约全集只跟 guide resource 走，存一份给裸「xx排行榜」校验。
+                        names = [
+                            str(item.get("name") or "")
+                            for item in (resource.get("bonds") or [])
+                            if item.get("name")
+                        ]
+                        if names:
+                            self._save_garrison_bonds(names)
+                            bonds_written = True
+                trophies = [
+                    int(record.get("trophyAfter") or 0)
+                    for record in records
+                    if record.get("trophyAfter") is not None
+                ]
+                # 连胜榜用：只算终极模拟（ABYSS），从最近一把往回数，赢一把加一，
+                # 遇败归零；其它难度不参与，既不加长也不打断。
+                streak, last_game = current_streak(records)
+                rows[uid] = {
+                    "uid": uid,
+                    "owner": owner,
+                    "name": str(binding.get("nick_name") or uid),
+                    "trophy": max(trophies) if trophies else 0,
+                    "records": len(records),
+                    "streak": streak,
+                    "last_game": last_game,
+                    "updated_at": now,
+                    "v": RANK_CACHE_VERSION,
+                    "avatar": avatar,
+                    # 排行榜按「单盟约单局」排名：这里存该角色每一局终极模拟的
+                    # 全部盟约层数，同一角色多局可以各自上榜，不合并、不去重。
+                    "games": game_bond_rows(records, build_maps(resource)),
+                }
+
+        await asyncio.gather(
+            *(fetch_user(owner, user) for owner, user in users.items()),
+            return_exceptions=True,
+        )
+        for uid, row in stale.items():
+            rows.setdefault(uid, row)
+        merged = dict(cache)
+        merged.update(rows)
+        self._save_garrison_rank(merged)
+        ordered = sorted(
+            rows.values(),
+            key=lambda row: (int(row.get("trophy") or 0), int(row.get("records") or 0)),
+            reverse=True,
+        )
+        ordered = self._apply_trophy_override(ordered)
+        return ordered, now
+
+    async def _garrison_data(
+        self, event: AstrMessageEvent
+    ) -> tuple[tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]] | None, str | None]:
+        """Fetch the caller's raw garrison resource, records and player info."""
+        resolved = await self._resolve_binding(event)
+        if not resolved:
+            return None, NO_BINDING_TEXT
+        user, binding = resolved
+        try:
+            authorization = await self.skland.get_authorization(
+                str(user.get("token") or "")
+            )
+            cred = await self.skland.get_credential(authorization)
+            data = await self._player_data(user, binding)
+            resource, records = await GarrisonClient(self.skland).fetch(
+                cred, str(binding.get("uid") or "")
+            )
+        except (SklandError, GarrisonError) as exc:
+            return None, await self._report_query_error(event, exc)
+        return (resource, records, data), None
+
+    async def _garrison_context(
+        self,
+        event: AstrMessageEvent,
+        *,
+        success_only: bool = False,
+        limit: int = 15,
+        offset: int = 0,
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        """Fetch the caller's Stronghold Protocol card context."""
+        payload, error = await self._garrison_data(event)
+        if error or payload is None:
+            return None, error
+        resource, records, data = payload
+        await self._gamedata.ensure()
+        context = build_context(
+            resource,
+            records,
+            data,
+            self._gamedata.char_names,
+            limit=limit,
+            offset=offset,
+            success_only=success_only,
+        )
+        return context, None
+
+    @staticmethod
+    def _garrison_text(context: dict[str, Any]) -> str:
+        """Build the plain text fallback for a garrison card."""
+        user = context["user"]
+        lines = [
+            f"卫戍协议战绩 · {context['heading']}",
+            (
+                f"uid {user['uid']} · Lv{user['level']} · {context['season_name']} · "
+                f"{context['version']} · {context['phase_name']}"
+                + (
+                    f" · 助理 {user['secretary_name']}"
+                    if user["secretary_name"]
+                    else ""
+                )
+            ),
+        ]
+        for index, item in enumerate(context["records"], 1):
+            lines.append(
+                f"{index}. {item['title']} · 通关 {item['pass_round']} · "
+                f"{item['mode']} · {item['strategy_name']} · {item['difficulty']}"
+            )
+            lines.append(
+                f"   奖杯 {item['trophy_before']}→{item['trophy_after']} · "
+                f"击杀 {item['kill_cnt']} · 金币 {item['coin_cost']}"
+            )
+        return "\n".join(lines)
+
+    async def _show_garrison_card(
+        self, event: AstrMessageEvent, *, success_only: bool = False
+    ):
+        """Render one garrison card and send it as an image."""
+        context, error = await self._garrison_context(
+            event, success_only=success_only
+        )
+        if error:
+            yield event.plain_result(error)
+            return
+        if not context["records"]:
+            yield event.plain_result(
+                "没有查询到成功的卫戍协议战绩。"
+                if success_only
+                else "没有查询到卫戍协议战绩。"
+            )
+            return
+        image = await self._render("garrison_recent.html", {"garrison": context})
+        if image is None:
+            yield event.plain_result(self._garrison_text(context))
+            return
+        yield event.chain_result([Image.fromFileSystem(str(image))])
+
+    @filter.command(
+        "ark卫戍战绩",
+        alias={"ark卫戍", "ark卫戍记录"},
+    )
+    async def show_garrison(self, event: AstrMessageEvent, count: int = 0):
+        """Show 15 games by default; up to 30 fit in one card, then 20 per page."""
+        if count == 0:
+            target = 15
+        elif count < 0:
+            yield event.plain_result("局数需在 1–100 之间。")
+            return
+        else:
+            target = count
+
+        if target > MAX_HISTORY:
+            yield event.plain_result(
+                "森空岛接口只提供最近 100 场记录，请重新发送（最多 100 局）。"
+            )
+            return
+        if target > 50:
+            yield event.plain_result("记录较多，生成可能有点慢，请稍等…")
+
+        if target <= GARRISON_SINGLE_PAGE_LIMIT:
+            context, error = await self._garrison_context(event, limit=target)
+            if error:
+                yield event.plain_result(error)
+                return
+            if not context["records"]:
+                yield event.plain_result("没有查询到卫戍协议战绩。")
+                return
+            image = await self._render(
+                "garrison_recent.html", {"garrison": context}
+            )
+            if image is None:
+                yield event.plain_result(self._garrison_text(context))
+                return
+            yield event.chain_result([Image.fromFileSystem(str(image))])
+            return
+
+        payload, error = await self._garrison_data(event)
+        if error or payload is None:
+            yield event.plain_result(error or "查询失败")
+            return
+        resource, records, data = payload
+        await self._gamedata.ensure()
+        total = min(target, len(records))
+        if total <= 0:
+            yield event.plain_result("没有查询到卫戍协议战绩。")
+            return
+        # 超过单页上限：每 20 局一页。能否包成一条「聊天记录」看适配器，
+        # QQ 官方接口不支持合并转发（发了是空白），所以按平台分流。
+        pages: list = []
+        for start in range(0, total, GARRISON_PAGE_SIZE):
+            context = build_context(
+                resource,
+                records,
+                data,
+                self._gamedata.char_names,
+                limit=GARRISON_PAGE_SIZE,
+                offset=start,
+            )
+            end = start + len(context["records"])
+            context["heading"] = (
+                f"最近战绩 · 第 {start + 1}–{end} 局（共 {total} 局）"
+            )
+            image = await self._render(
+                "garrison_recent.html", {"garrison": context}
+            )
+            if image is None:
+                pages.append(Plain(self._garrison_text(context)))
+            else:
+                pages.append(Image.fromFileSystem(str(image)))
+        if not pages:
+            yield event.plain_result("没有查询到卫戍协议战绩。")
+            return
+        if self._supports_merged_forward(event):
+            nodes = [
+                Node(content=[page], name="卫戍战绩", uin="0")
+                for page in pages
+            ]
+            yield event.chain_result([Nodes(nodes)])
+            return
+        yield event.chain_result(pages)
+
+    @filter.regex(
+        re.compile(
+            r"^[/!！.。,，、]?\s*(?:~|～)?\s*"
+            r"(?:ark卫戍战绩|ark卫戍记录|ark卫戍)(\d+)\s*$",
+            re.IGNORECASE,
+        )
+    )
+    async def show_garrison_tight(self, event: AstrMessageEvent):
+        """Allow ``ark卫戍战绩20`` without a space before the count."""
+        raw = event.get_message_str() if hasattr(event, "get_message_str") else ""
+        match = re.match(
+            r"^[/!！.。,，、]?\s*(?:~|～)?\s*"
+            r"(?:ark卫戍战绩|ark卫戍记录|ark卫戍)(\d+)\s*$",
+            raw or "",
+            re.IGNORECASE,
+        )
+        if not match:
+            return
+        count = int(match.group(1))
+        async for result in self.show_garrison(event, count=count):
+            yield result
+
+    @filter.command(
+        "ark卫戍成功",
+        alias={"ark卫戍成功战绩"},
+    )
+    async def show_garrison_success(self, event: AstrMessageEvent):
+        """Show up to 15 of the most recent successful Stronghold games."""
+        async for result in self._show_garrison_card(event, success_only=True):
+            yield result
+
+    @staticmethod
+    def _garrison_note_text(note: dict[str, Any]) -> str:
+        """Plain-text fallback for the Stronghold summary."""
+        user = note["user"]
+        lines = [
+            f"卫戍便签 · {note['season_name']} {note['version']}",
+            f"{user['name']} · uid {user['uid']} · Lv{user['level']}",
+            f"总场数 {note['total_display']} · 通关 {note['pass']}（{note['pass_rate']:.1f}%）"
+            f" · 奖杯 {note['trophy']} · 最佳记录 {note['best_label']} {note['best_level']}",
+        ]
+        if note["total"] >= 100:
+            lines.append("森空岛接口只记录最近 100 场")
+        for row in note["difficulties"]:
+            lines.append(
+                f"{row['label']}：{row['pass']}/{row['total']} "
+                f"（{row['rate']:.1f}%）"
+            )
+        for row in note["modes"]:
+            lines.append(
+                f"{row['label']}：{row['pass']}/{row['total']} "
+                f"（{row['rate']:.1f}%）"
+            )
+        lines.append(
+            f"累计击杀 {note['kills']} · 累计花费 {note['coins']} 金币"
+        )
+        lines.append(f"记录区间 {note['start']} ~ {note['end']}")
+        return "\n".join(lines)
+
+    @filter.command(
+        "ark卫戍便签",
+        alias={"ark卫戍面板", "ark卫戍统计"},
+    )
+    async def show_garrison_note(self, event: AstrMessageEvent):
+        """Show the Stronghold Protocol summary card."""
+        payload, error = await self._garrison_data(event)
+        if error or payload is None:
+            yield event.plain_result(error or "查询失败")
+            return
+        resource, records, data = payload
+        await self._gamedata.ensure()
+        uid = str((data.get("status") or {}).get("uid") or "")
+        best_records = self._load_garrison_best()
+        historical_best = best_records.get(uid, 0) if uid else 0
+        note = build_garrison_note_context(
+            resource,
+            records,
+            data,
+            self._gamedata.char_names,
+            historical_best=historical_best,
+        )
+        if uid and note["best_level"] > historical_best:
+            best_records[uid] = note["best_level"]
+            self._save_garrison_best(best_records)
+        if not note["total"]:
+            yield event.plain_result("没有查询到卫戍协议战绩。")
+            return
+        image = await self._render("garrison_note.html", {"note": note})
+        if image is None:
+            yield event.plain_result(self._garrison_note_text(note))
+            return
+        yield event.chain_result([Image.fromFileSystem(str(image))])
+
+    def _garrison_rank_entries(
+        self,
+        rows: list[dict[str, Any]],
+        caller_uid: str,
+        limit: int = 0,
+    ) -> list[dict[str, Any]]:
+        """Attach rank numbers and the caller marker to ranking rows."""
+        if limit > 0:
+            rows = rows[:limit]
+        entries = []
+        for index, row in enumerate(rows, 1):
+            entries.append(
+                {
+                    **row,
+                    "rank": index,
+                    "is_me": bool(caller_uid and row.get("uid") == caller_uid),
+                }
+            )
+        return entries
+
+    async def _emit_garrison_rank(
+        self,
+        event: AstrMessageEvent,
+        entries: list[dict[str, Any]],
+        updated: int,
+        *,
+        title: str,
+        subtitle: str,
+    ):
+        """Render a garrison ranking card, falling back to plain text."""
+        context = {
+            "entries": entries,
+            "total": len(entries),
+            "updated": datetime.fromtimestamp(updated).strftime("%m-%d %H:%M"),
+            "title": title,
+            "subtitle": subtitle,
+        }
+        image = await self._render("garrison_rank.html", {"rank": context})
+        if image is None:
+            lines = [
+                f"{title} · 共 {len(entries)} 个绑定角色",
+                *[
+                    f"{row['rank']}. {row['name']} · {row['trophy']} 杯"
+                    for row in entries
+                ],
+            ]
+            yield event.plain_result("\n".join(lines))
+            return
+        yield event.chain_result([Image.fromFileSystem(str(image))])
+
+    async def _emit_streak_rank(
+        self,
+        event: AstrMessageEvent,
+        entries: list[dict[str, Any]],
+        active_total: int,
+        updated: int,
+    ):
+        """Render the win-streak board, falling back to plain text."""
+        for row in entries:
+            last = int(row.get("last_game") or 0)
+            row["last_text"] = (
+                datetime.fromtimestamp(last).strftime("%m-%d %H:%M") if last else "—"
+            )
+        context = {
+            "entries": entries,
+            "total": active_total,
+            "updated": datetime.fromtimestamp(updated).strftime("%m-%d %H:%M"),
+            "title": "卫戍协议 · 连胜榜",
+            "subtitle": (
+                f"仅终极模拟 · 赢一把 +1，断一把归零 · 共 {active_total} 个角色在榜"
+            ),
+        }
+        image = await self._render("garrison_streak.html", {"rank": context})
+        if image is None:
+            lines = [f"{context['title']}（共 {active_total} 个角色）"]
+            lines += [
+                f"{row['rank']}. {row['name']} · {row['streak']} 连胜"
+                for row in entries
+            ]
+            yield event.plain_result("\n".join(lines))
+            return
+        yield event.chain_result([Image.fromFileSystem(str(image))])
+
+    @filter.command("连胜榜", alias={"ark连胜榜", "卫戍连胜榜", "ark卫戍连胜榜"})
+    async def show_streak_rank(self, event: AstrMessageEvent):
+        """Show the live garrison win-streak board (终极模拟 only).
+
+        Only 终极模拟 (``modeDifficulty == ABYSS``) games are counted, the same
+        tier the bond rankings use. Only bindings whose newest counted game is
+        a win make it onto the board: the streak is counted backwards from the
+        latest record, so a single defeat resets it to 0 and drops that role off
+        until it wins again.
+        """
+        rows, updated = await self._collect_garrison_rank(force=True)
+        # 旧缓存（v4 及更早）里的 streak 是所有难度混算的结果，刷新失败的账号
+        # 会带着旧值留在 rows 里；只认当前 schema 的条目，宁缺勿错。
+        active = [
+            row
+            for row in rows
+            if int(row.get("streak") or 0) >= 1
+            and int(row.get("v") or 0) >= RANK_CACHE_VERSION
+        ]
+        if not active:
+            yield event.plain_result(
+                "现在没有人在连胜中。\n"
+                "连胜榜只算终极模拟：最近一把终极作战还在赢才算，"
+                "赢一把算 1 连胜，断一把立刻归零。"
+            )
+            return
+        # 连胜数优先；同连胜的按最近一把的时间排，刚赢的在前。
+        active.sort(
+            key=lambda row: (int(row.get("streak") or 0), int(row.get("last_game") or 0)),
+            reverse=True,
+        )
+        entries = self._garrison_rank_entries(
+            active, await self._caller_uid(event), limit=40
+        )
+        async for result in self._emit_streak_rank(
+            event, entries, len(active), updated
+        ):
+            yield result
+
+    @filter.command(
+        "ark卫戍总排名",
+        alias={"ark卫戍排名", "ark卫戍总榜", "ark卫戍奖杯排名", "ark卫戍排行"},
+    )
+    async def show_garrison_rank(self, event: AstrMessageEvent):
+        """Show the trophy ranking across every stored binding."""
+        rows, updated = await self._collect_garrison_rank(force=True)
+        if not rows:
+            yield event.plain_result("没有查询到可排名的卫戍绑定角色。")
+            return
+        total_rows = len(rows)
+        entries = self._garrison_rank_entries(
+            rows, await self._caller_uid(event), limit=40
+        )
+        shown = f" · 展示前 {len(entries)} 名" if total_rows > len(entries) else ""
+        subtitle = (
+            f"共 {total_rows} 个绑定角色{shown} · 更新于 "
+            f"{datetime.fromtimestamp(updated).strftime('%m-%d %H:%M')}"
+        )
+        async for item in self._emit_garrison_rank(
+            event, entries, updated, title="卫戍奖杯总排名（前40）", subtitle=subtitle
+        ):
+            yield item
+
+    @filter.command(
+        "ark卫戍群排名",
+        alias={"ark卫戍本群排名", "ark卫戍群排行"},
+    )
+    async def show_garrison_group_rank(self, event: AstrMessageEvent):
+        """Show the trophy ranking limited to the current group's members."""
+        group_id = str(event.get_group_id() or "")
+        if not group_id:
+            yield event.plain_result(
+                "卫戍群排名只能在群聊里用。想看全量排行用 `ark卫戍总排名`。"
+            )
+            return
+        qq_ids = await self._group_member_qq_ids(event, group_id)
+        roster_qqs, roster_openids = self._roster_group_keys(group_id)
+        owner_keys = (
+            qq_ids
+            | roster_qqs
+            | roster_openids
+            | self._session_sender_keys(event)
+        )
+        if not owner_keys:
+            yield event.plain_result(
+                "没拿到本群成员信息（群成员接口与名册都没有记录），暂时算不了群排名。"
+            )
+            return
+        # 每次调用都实时拉取，保证排名与森空岛数据同步
+        rows, updated = await self._collect_garrison_rank(
+            force=True, owner_keys=owner_keys
+        )
+        if not rows:
+            yield event.plain_result("本群还没有绑定森空岛账号的成员。")
+            return
+        entries = self._garrison_rank_entries(rows, await self._caller_uid(event))
+        subtitle = (
+            f"本群 {len(entries)} 个绑定角色 · 更新于 "
+            f"{datetime.fromtimestamp(updated).strftime('%m-%d %H:%M')}"
+        )
+        async for item in self._emit_garrison_rank(
+            event, entries, updated, title="卫戍奖杯群排名", subtitle=subtitle
+        ):
+            yield item
+
+    @filter.regex(
+        r"^.*?(?:ark)?([^\s\[\]@:：/]+?)(?:排行榜|排行|榜)(?:\s*(\d+))?$"
+    )
+    async def show_garrison_bond_rank(self, event: AstrMessageEvent):
+        """Rank single games by one bond's own layer count.
+
+        群里直接发 `迅捷排行榜` / `迅捷排行` / `迅捷榜` 都出图（带不带 `ark`
+        前缀都行）；尾随数字放宽条数，如 `/ark维多利亚排行榜 20`。只比目标
+        盟约自己的层数：不求和、不分组、不按角色去重，同一角色有几局够格就
+        有几行。
+        """
+        if not event.is_at_or_wake_command:
+            return
+        raw_text = event.get_message_str().strip()
+        # 结尾加「刷新 / 同步」强制重采，和抽卡分析的习惯一致。
+        force = any(word in raw_text for word in ("刷新", "同步"))
+        text = re.sub(r"\s*(刷新|同步)\s*$", "", raw_text).strip()
+        match = re.search(
+            r"(?:ark)?([^\s\[\]@:：/]+?)(?:排行榜|排行|榜)(?:\s*(\d+))?$", text
+        )
+        if not match:
+            return
+        bond = match.group(1).strip()
+        limit = max(
+            1, min(int(match.group(2) or BOND_RANK_DEFAULT), BOND_RANK_MAX)
+        )
+        # 不带 ark 的裸「xx排行榜」只有在 xx 是已知盟约时才响应，
+        # 免得群友随口一句「这排行榜」也被当成命令。
+        known = set(self._load_garrison_bonds())
+        if known and bond not in known and "ark" not in text.lower():
+            return
+        cache = self._load_garrison_rank()
+        if not any(
+            int(row.get("v") or 0) >= RANK_CACHE_VERSION or row.get("games")
+            for row in cache.values()
+        ):
+            # 旧缓存没有逐局明细，这一发会把所有绑定角色重采一遍，先说一声。
+            yield event.plain_result(
+                "首次生成盟约榜，正在拉取所有绑定角色的战绩，大概十几秒…"
+            )
+        elif force or any(
+            int(time.time()) - int(row.get("updated_at") or 0)
+            >= BOND_RANK_CACHE_TTL
+            for row in cache.values()
+        ):
+            # 战绩是刚打的就要能立刻上榜，这一发会重采，先说一声。
+            yield event.plain_result(
+                "正在刷新最新战绩，最多一分钟；这期间别连发，免得撞上森空岛限流。"
+            )
+        rows, updated = await self._collect_garrison_rank(
+            force=force, ttl=BOND_RANK_CACHE_TTL
+        )
+        seen: list[str] = []
+        picked: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
+        for row in rows:
+            for game in row.get("games") or []:
+                bonds = game.get("bonds") or []
+                for entry in bonds:
+                    name = str(entry.get("name") or "")
+                    if name and name not in seen:
+                        seen.append(name)
+                # 只认这一个盟约自己的层数：不求和、不分组、不按角色去重，
+                # 同一角色有几局够格就有几行。
+                hit = next((b for b in bonds if b.get("name") == bond), None)
+                if hit and int(hit.get("layer") or 0) > 0:
+                    picked.append((row, game, hit))
+        if not picked:
+            names = sorted(known) or seen
+            hint = "、".join(names[:20]) or "（还没有采集到盟约表）"
+            yield event.plain_result(
+                f"没有查到「{bond}」的叠层记录。\n"
+                f"当前出现过的盟约：{hint}\n"
+                "先发一次 `ark卫戍总排名` 刷新数据，再试这个榜。"
+            )
+            return
+        picked.sort(
+            key=lambda item: (
+                -int(item[2].get("layer") or 0),
+                -int(item[1].get("ts") or 0),
+            )
+        )
+        caller_uid = await self._caller_uid(event)
+        qq_map = self._owner_qq_lookup()
+        entries: list[dict[str, Any]] = []
+        for index, (row, game, hit) in enumerate(picked[:limit], 1):
+            uid = str(row.get("uid") or "")
+            # 该局除目标盟约外的全部盟约，按层数降序，不做截断。
+            others = [
+                bond_row
+                for bond_row in (game.get("bonds") or [])
+                if bond_row.get("name") != bond
+            ]
+            owner_text, owner_is_qq = self._owner_label(
+                str(row.get("owner") or ""), qq_map
+            )
+            entries.append(
+                {
+                    "rank": index,
+                    "name": str(row.get("name") or uid),
+                    "uid_tail": uid[-4:] if len(uid) > 4 else uid,
+                    "owner": owner_text,
+                    "owner_is_qq": owner_is_qq,
+                    "avatar": str(row.get("avatar") or ""),
+                    "strategy": str(game.get("strategy") or ""),
+                    "strategy_icon": str(game.get("strategy_icon") or ""),
+                    "main": hit,
+                    "others": others,
+                    "time": str(game.get("start") or ""),
+                    "is_me": bool(caller_uid and uid == caller_uid),
+                    "tone": "1" if index == 1 else ("23" if index <= 3 else ""),
+                }
+            )
+        context = {
+            "bond_name": bond,
+            "entries": entries,
+            "total": len(entries),
+            "updated": datetime.fromtimestamp(updated).strftime("%Y-%m-%d %H:%M"),
+        }
+        image = await self._render("garrison_bond_rank.html", {"rank": context})
+        if image is None:
+            lines = [f"{bond}榜 · 共 {len(entries)} 局"]
+            lines.extend(
+                f"{row['rank']}. {row['name']} · {bond} {row['main']['layer']}"
+                f"（{row['time']}）"
+                for row in entries
+            )
+            yield event.plain_result("\n".join(lines))
+            return
+        yield event.chain_result([Image.fromFileSystem(str(image))])
