@@ -908,6 +908,13 @@ class GarrisonMixin:
             ttl=BOND_RANK_CACHE_TTL,
             requester_uid=await self._caller_uid(event),
         )
+        # 记下「接口这次真的返回了」的局，用于区分归档补进来的老局：归档行在
+        # 卡片上排原位（不单独挪到后面），只多一个「归档」角标。
+        live_ts = {
+            int(game.get("ts") or 0)
+            for row in rows
+            for game in row.get("games") or []
+        }
         # 当前 100 局 ∪ 历史归档：老的高分局被挤出 100 局窗口后依然在榜上。
         rows = merge_rows_with_archive(rows, self._load_bond_archive())
         seen: list[str] = []
@@ -966,6 +973,7 @@ class GarrisonMixin:
                     "main": hit,
                     "others": others,
                     "time": str(game.get("start") or ""),
+                    "archived": int(game.get("ts") or 0) not in live_ts,
                     "is_me": bool(caller_uid and uid == caller_uid),
                     "tone": "1" if index == 1 else ("23" if index <= 3 else ""),
                 }
