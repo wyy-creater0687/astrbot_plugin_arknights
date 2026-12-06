@@ -39,6 +39,18 @@
         gap: 4px;
         margin-bottom: 14px;
       }
+      .gb-archive-note {
+        margin: -6px 0 18px 0;
+        padding: 6px 14px;
+        display: inline-block;
+        border-radius: 8px;
+        font-size: 21px;
+        line-height: 1.4;
+        color: #d9c58c;
+        background: rgba(255, 200, 90, 0.10);
+        border-left: 3px solid rgba(255, 200, 90, 0.45);
+      }
+
       .gb-bond {
         font-size: 20px;
         font-weight: 800;
@@ -181,19 +193,6 @@
         color: var(--muted);
       }
 
-      .gb-archived {
-        display: inline-block;
-        margin-left: 6px;
-        padding: 1px 6px;
-        border-radius: 6px;
-        font-size: 20px;
-        line-height: 1.3;
-        color: #ffe6a8;
-        background: rgba(255, 200, 90, 0.16);
-        border: 1px solid rgba(255, 200, 90, 0.35);
-        vertical-align: middle;
-      }
-
       .gb-time {
         grid-column: 4 / -1;
         margin-top: -6px;
@@ -230,6 +229,7 @@
         <span class="gb-suffix">榜</span>
         <span class="gb-note">仅终极模拟 · 只看该盟约自己的层数，同一角色多局可重复上榜</span>
       </div>
+      <div class="gb-archive-note">历史归档：打出 100 局之后，这些高分局依然留在榜上</div>
 
       {% if rank.entries %}
         {% for row in rank.entries %}
@@ -268,7 +268,7 @@
             </div>
             {% endfor %}
           </div>
-          <div class="gb-time">{{ row.time }}{% if row.archived %}<span class="gb-archived">归档</span>{% endif %}</div>
+          <div class="gb-time">{{ row.time }}</div>
         </div>
         {% endfor %}
       {% else %}

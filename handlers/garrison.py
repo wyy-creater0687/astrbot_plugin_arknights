@@ -973,7 +973,6 @@ class GarrisonMixin:
                     "main": hit,
                     "others": others,
                     "time": str(game.get("start") or ""),
-                    "archived": int(game.get("ts") or 0) not in live_ts,
                     "is_me": bool(caller_uid and uid == caller_uid),
                     "tone": "1" if index == 1 else ("23" if index <= 3 else ""),
                 }

@@ -422,7 +422,7 @@ astrbot_plugin_arknights/
 - 🏛 盟约榜改为历史归档：被挤出「最近 100 局」的高分局仍留在榜上
 - 💾 归档每个盟约只留最高 5 局、每角色最多 80 局，文件 `garrison_bond_archive.json`
 - 🧪 新增 `tests/test_bond_archive.py`（4 项）
-- 🏷 归档补进来的老局在时间后显示「归档」角标，名次仍在原位
+- 🏷 卡片标题下加一行「历史归档：打出 100 局之后，这些高分局依然留在榜上」
 - 📄 提供空归档样板 `data/garrison_bond_archive.json`（`{}`），仓库不含真实对局数据
 
 ### 1.1.8 (2026-12-05)
