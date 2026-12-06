@@ -23,6 +23,8 @@ from ..core.garrison import build_maps
 from ..core.garrison import build_note_context as build_garrison_note_context
 from ..core.garrison import current_streak
 from ..core.garrison import game_bond_rows
+from ..core.garrison import merge_bond_archive
+from ..core.garrison import merge_rows_with_archive
 from ..core.skland import SklandError
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
@@ -94,6 +96,30 @@ class GarrisonMixin:
             )
         except OSError:
             logger.warning("Failed to save garrison rank cache", exc_info=True)
+
+    def _bond_archive_path(self) -> Path:
+        """File archiving per-game bond layers so old highs never fall off."""
+        return self._garrison_rank_path.with_name("garrison_bond_archive.json")
+
+    def _load_bond_archive(self) -> dict[str, Any]:
+        """Load the bond archive; a missing or broken file starts empty."""
+        try:
+            data = json.loads(self._bond_archive_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _save_bond_archive(self, archive: dict[str, Any]) -> None:
+        """Persist the bond archive next to the rank cache."""
+        try:
+            path = self._bond_archive_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                json.dumps(archive, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            logger.warning("Failed to save garrison bond archive", exc_info=True)
 
     def _garrison_bonds_file(self) -> Path:
         """File holding every bond name the guide exposes, for command parsing."""
@@ -337,6 +363,15 @@ class GarrisonMixin:
         merged = dict(cache)
         merged.update(rows)
         self._save_garrison_rank(merged)
+        # 每一局只在这 100 局窗口里存在；归档一份，打出过高层的局被挤出窗口
+        # 之后盟约榜仍然能看到它。
+        try:
+            archive = self._load_bond_archive()
+            added = merge_bond_archive(archive, list(rows.values()))
+            if added:
+                self._save_bond_archive(archive)
+        except Exception:  # noqa: BLE001 - 归档失败不影响本次查询
+            logger.warning("Failed to update garrison bond archive", exc_info=True)
         ordered = sorted(
             rows.values(),
             key=lambda row: (int(row.get("trophy") or 0), int(row.get("records") or 0)),
@@ -873,6 +908,8 @@ class GarrisonMixin:
             ttl=BOND_RANK_CACHE_TTL,
             requester_uid=await self._caller_uid(event),
         )
+        # 当前 100 局 ∪ 历史归档：老的高分局被挤出 100 局窗口后依然在榜上。
+        rows = merge_rows_with_archive(rows, self._load_bond_archive())
         seen: list[str] = []
         picked: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
         for row in rows:

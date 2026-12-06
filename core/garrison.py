@@ -921,3 +921,128 @@ def rank_due_uids(
             picked.insert(0, requester_uid)
             del picked[budget:]
     return picked
+
+
+# ── 盟约榜历史归档 ────────────────────────────────────────────────────────
+# 森空岛只回最近 100 局，打出高分的那局被挤出窗口后就会从盟约榜上消失。
+# 这里把每次采集到的逐局盟约按 uid 归档，每个盟约只留最高的几局，
+# 让「曾经上榜」的记录长期留在榜上。
+BOND_ARCHIVE_PER_BOND = 5
+BOND_ARCHIVE_MAX_GAMES = 80
+BOND_ARCHIVE_VERSION = 1
+
+
+def _bond_layer_of(game: dict[str, Any], bond_name: str) -> int:
+    for bond in game.get("bonds") or []:
+        if bond.get("name") == bond_name:
+            return int(bond.get("layer") or 0)
+    return 0
+
+
+def _prune_archive_games(
+    games: list[dict[str, Any]],
+    per_bond: int = BOND_ARCHIVE_PER_BOND,
+    cap: int = BOND_ARCHIVE_MAX_GAMES,
+) -> list[dict[str, Any]]:
+    """每个盟约只留层数最高的 per_bond 局，整体不超过 cap 局。"""
+    names = {
+        str(bond.get("name") or "")
+        for game in games
+        for bond in (game.get("bonds") or [])
+        if bond.get("name")
+    }
+    keep: dict[int, dict[str, Any]] = {}
+    for name in names:
+        ranked = sorted(
+            (game for game in games if _bond_layer_of(game, name) > 0),
+            key=lambda game: _bond_layer_of(game, name),
+            reverse=True,
+        )[:per_bond]
+        for game in ranked:
+            keep[int(game.get("ts") or 0)] = game
+    return sorted(keep.values(), key=lambda game: -int(game.get("ts") or 0))[:cap]
+
+
+def merge_bond_archive(archive: dict[str, Any], rows: list[dict[str, Any]]) -> int:
+    """把本次采集的逐局盟约并进归档，返回新增局数。
+
+    Args:
+        archive: 归档数据，会被就地修改；键是 uid。
+        rows: ``garrison_rank`` 形状的行，每行带 ``games`` 明细。
+
+    Returns:
+        新归档进去的局数（已存在的同 ts 不重复计入）。
+    """
+    added = 0
+    for row in rows:
+        uid = str(row.get("uid") or "")
+        if not uid:
+            continue
+        bucket = archive.get(uid)
+        if not isinstance(bucket, dict):
+            bucket = archive[uid] = {"games": []}
+        bucket["name"] = str(row.get("name") or bucket.get("name") or uid)
+        bucket["avatar"] = str(row.get("avatar") or bucket.get("avatar") or "")
+        bucket["owner"] = str(row.get("owner") or bucket.get("owner") or "")
+        games = bucket.setdefault("games", [])
+        seen = {int(game.get("ts") or 0) for game in games}
+        for game in row.get("games") or []:
+            ts = int(game.get("ts") or 0)
+            if not ts or ts in seen:
+                continue
+            if not any(int(bond.get("layer") or 0) > 0 for bond in game.get("bonds") or []):
+                continue
+            games.append(
+                {
+                    key: game.get(key)
+                    for key in ("ts", "start", "strategy", "strategy_icon", "success", "bonds")
+                }
+            )
+            seen.add(ts)
+            added += 1
+        bucket["games"] = _prune_archive_games(games)
+    return added
+
+
+def archive_rows(archive: dict[str, Any]) -> list[dict[str, Any]]:
+    """把归档还原成 ``garrison_rank`` 行形状，供盟约榜合并使用。"""
+    out: list[dict[str, Any]] = []
+    for uid, bucket in (archive or {}).items():
+        if not isinstance(bucket, dict):
+            continue
+        games = bucket.get("games") or []
+        if not games:
+            continue
+        out.append(
+            {
+                "uid": str(uid),
+                "name": str(bucket.get("name") or uid),
+                "avatar": str(bucket.get("avatar") or ""),
+                "owner": str(bucket.get("owner") or ""),
+                "games": games,
+                "archived": True,
+            }
+        )
+    return out
+
+
+def merge_rows_with_archive(
+    rows: list[dict[str, Any]], archive: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """当前 100 局 ∪ 归档：同 uid 按 ts 去重，实时数据优先。"""
+    merged: dict[str, dict[str, Any]] = {}
+    for row in archive_rows(archive):
+        merged[row["uid"]] = row
+    for row in rows:
+        uid = str(row.get("uid") or "")
+        base = merged.get(uid)
+        if base is None:
+            merged[uid] = dict(row)
+            continue
+        live = list(row.get("games") or [])
+        seen = {int(game.get("ts") or 0) for game in live}
+        extra = [g for g in base.get("games") or [] if int(g.get("ts") or 0) not in seen]
+        out = dict(row)
+        out["games"] = live + extra
+        merged[uid] = out
+    return list(merged.values())
