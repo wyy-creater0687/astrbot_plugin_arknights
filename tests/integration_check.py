@@ -222,6 +222,10 @@ class StubEvent:
         self._mentions = mentions
         self.stopped = False
 
+    def get_message_str(self) -> str:
+        """Mirror AstrMessageEvent.get_message_str for handlers that use it."""
+        return self.message_str
+
     def get_messages(self):
         from astrbot.api.message_components import At, Plain
 
@@ -1586,6 +1590,30 @@ async def main() -> int:
     check("feed_source=official 时看门狗静默", sent == [], f"{sent}")
 
     await plugin.terminate()
+    # 盟约榜是正则处理器（xx榜），「连胜榜」同时又是注册指令：同一条消息
+    # 会被两边各抓一次，表现为先出图、再回一句「没有叫连胜的盟约榜」。
+    # 正则处理器必须对本插件指令名让路。
+    _collision = await drive(
+        plugin.show_garrison_bond_rank(
+            StubEvent("/连胜榜", at_or_wake=True, private=False)
+        )
+    )
+    check(
+        "连胜榜不会触发盟约榜提示",
+        _collision == [],
+        f"实际输出 {_collision!r}",
+    )
+    _own_dir = await drive(
+        plugin.show_garrison_bond_rank(
+            StubEvent("/ark卫戍连胜榜", at_or_wake=True, private=False)
+        )
+    )
+    check(
+        "带 ark 前缀的连胜榜同样让路",
+        _own_dir == [],
+        f"实际输出 {_own_dir!r}",
+    )
+
     check("terminate shuts the scheduler down", plugin.scheduler is None)
 
     await renderer.close()

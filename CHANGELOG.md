@@ -1,3 +1,17 @@
+## 1.1.11 · 2026-12-08
+
+- 修掉「连胜榜」与盟约榜正则重复响应：`连胜榜` 是 `@filter.command` 注册的指令，
+  同时「xx排行榜 / xx排行 / xx榜」的正则处理器也会命中原消息，同一条消息被处理
+  两次——发 `/连胜榜` 先出连胜榜图片，紧接着又回一句「没有叫「连胜」的盟约榜」。
+  现在盟约榜正则在解析出盟约名之前，先比对已注册指令名（含 `ark` 前缀与
+  `卫戍连胜榜` 这类别名，也覆盖漏写 `ark` 的裸写法），命中就直接 return，把消息
+  让给 CommandFilter。
+- 新增 `core.garrison.command_key()`（把 `/连胜榜 20` 归一成 `连胜榜`）与
+  `is_own_command_name()`（对 `_HINT_HANDLERS` 做查表），以后再有以「榜」结尾的
+  指令不需要动正则。
+- 补 `tests/test_bond_command_collision.py`（5 例）；两套门禁各加断言，
+  `StubEvent` 补 `get_message_str()`。
+
 ## 1.1.10 · 2026-12-08
 
 - 修掉签到结果卡在 Linux 服务器上**一直退化成纯文字**：`core/sign_picture.py` 只认
