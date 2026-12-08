@@ -112,3 +112,26 @@ def test_cap_only_bites_when_heads_alone_exceed_it():
     )
     kept_mixed = _prune_archive_games(mixed)
     assert 999 in {g["ts"] for g in kept_mixed}, "多盟约头部的高分局不能被挤掉"
+
+
+def test_lost_games_are_not_archived():
+    """输掉的局没有比较意义，不进归档。"""
+    lost = game(100, 300)
+    lost["success"] = False
+    won = game(200, 280)
+    archive = {}
+    merge_bond_archive(archive, [row(games=[lost, won])])
+    ts = {g["ts"] for g in archive["111"]["games"]}
+    assert ts == {200}
+
+
+def test_non_ultimate_difficulty_is_not_archived():
+    """带难度字段但不是终极模拟的局，即便标了通关也不进归档。"""
+    normal = game(300, 120)
+    normal["modeDifficulty"] = "NORMAL"
+    abyss = game(400, 260)
+    abyss["modeDifficulty"] = "ABYSS"
+    archive = {}
+    merge_bond_archive(archive, [row(games=[normal, abyss])])
+    ts = {g["ts"] for g in archive["111"]["games"]}
+    assert ts == {400}

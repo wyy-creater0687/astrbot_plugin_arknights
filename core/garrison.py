@@ -927,6 +927,7 @@ def rank_due_uids(
 # 森空岛只回最近 100 局，打出高分的那局被挤出窗口后就会从盟约榜上消失。
 # 这里把每次采集到的逐局盟约按 uid 归档，每个盟约只留最高的几局，
 # 让「曾经上榜」的记录长期留在榜上。
+# 只收「终极模拟 + 通关」的局：输掉的局层数不可比，非终极难度也不参与排名。
 BOND_ARCHIVE_PER_BOND = 5
 # 26 个盟约 × 每盟约 5 局 = 130。上限必须不小于「每个盟约的头部都装得下」，
 # 否则容量一满就只能按时间砍，被砍的正是某个盟约的最高分。
@@ -1013,6 +1014,12 @@ def merge_bond_archive(archive: dict[str, Any], rows: list[dict[str, Any]]) -> i
         for game in row.get("games") or []:
             ts = int(game.get("ts") or 0)
             if not ts or ts in seen:
+                continue
+            # 只收通关的终极模拟局：输掉的局层数没有比较意义，非终极难度也不进榜。
+            if game.get("success") is not True:
+                continue
+            tier = str(game.get("modeDifficulty") or game.get("difficulty") or "")
+            if tier and tier != ULTIMATE_DIFFICULTY:
                 continue
             if not any(int(bond.get("layer") or 0) > 0 for bond in game.get("bonds") or []):
                 continue

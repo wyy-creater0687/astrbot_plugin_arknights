@@ -20,7 +20,10 @@
 - 新增 2 项回归测试：`test_cap_never_drops_a_cold_bond_head`（老盟约头部不能被砍）、
   `test_cap_only_bites_when_heads_alone_exceed_it`（只有头部并集超限才截断，且多盟约
   头部的高分局优先保留）。
-- 验证：`pytest tests` **280 passed / 0 skipped / 0 failed**；
+- 归档只收「终极模拟 + 通关」的局：输掉的局层数没有比较意义，非终极难度不参与排名。
+  这次一并清洗了线上归档（`garrison_bond_archive.json.bak_20261208-1207` 有备份）：
+  **2267 → 1375 局，删掉 892 条输局**，22 个盟约的榜首分数零变化（高分局本来就是通关局）。
+- 验证：`pytest tests` **282 passed / 0 skipped / 0 failed**；
   `integration_check` **122 PASS / 0 FAIL**。
 
 ## 1.1.9 · 2026-12-06
