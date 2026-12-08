@@ -1134,3 +1134,26 @@ def merge_rows_with_archive(
         out["games"] = live + extra
         merged[uid] = out
     return list(merged.values())
+
+
+# ── 指令名与盟约名的消歧 ────────────────────────────────────────────────────
+# 「xx榜」既是盟约榜的裸写法（叙拉古榜），也可能撞上本插件自己的指令名
+# （连胜榜）。AstrBot 会把同一条消息同时喂给 CommandFilter 和这个正则，于是
+# 发「/连胜榜」会先出图、再补一句"没有叫连胜的盟约榜"。这里把消息归一成
+# 首个 token，交给调用方比对已注册指令表后让路。
+
+def command_key(text: str) -> str:
+    """把 ``/连胜榜 20`` 归一成 ``连胜榜``（去唤醒符/前缀/参数，转小写）。"""
+    body = re.sub(r"^[~～/!！.。,，、\s]+", "", (text or "").strip())
+    parts = body.split()
+    return parts[0].lower() if parts else ""
+
+
+def is_own_command_name(text: str, known: Any) -> bool:
+    """``text`` 是否就是本插件已注册的指令名（含漏写 ark 前缀的写法）。"""
+    key = command_key(text)
+    if not key:
+        return False
+    if key in known:
+        return True
+    return f"ark{key}" in known

@@ -29,6 +29,7 @@ from ..core.garrison import _only_difficulty
 from ..core.garrison import ULTIMATE_DIFFICULTY
 from ..core.garrison import merge_bond_archive
 from ..core.garrison import merge_rows_with_archive
+from ..core.garrison import is_own_command_name
 from ..core.skland import SklandError
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
@@ -898,6 +899,11 @@ class GarrisonMixin:
             r"(?:ark)?([^\s\[\]@:：/]+?)(?:排行榜|排行|榜)(?:\s*(\d+))?$", text
         )
         if not match:
+            return
+        # 「连胜榜」「卫戍连胜榜」本身就是本插件的指令名（@filter.command
+        # 注册表），会被「xx榜」正则再抓一次，多回一句「没有叫连胜的盟约榜」。
+        # 这类消息让给 CommandFilter，正则这边直接退场。
+        if is_own_command_name(text, getattr(self, "_HINT_HANDLERS", {})):
             return
         bond = match.group(1).strip().rstrip("的")
         limit = max(
