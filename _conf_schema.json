@@ -126,5 +126,10 @@
     "type": "int",
     "description": "盟约榜归档：每个盟约保留的最高分局数（默认 10，越大历史越厚、文件越大）",
     "default": 10
+  },
+  "render_concurrency": {
+    "type": "int",
+    "description": "同时渲染的卡片数上限（默认 2，1~8；超出的排队，避免 2C2G 机器内存打满）",
+    "default": 2
   }
 }

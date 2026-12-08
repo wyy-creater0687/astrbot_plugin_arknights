@@ -66,3 +66,35 @@ def test_render_output_is_jpeg(tmp_path, monkeypatch, height):
     with Image.open(output) as image:
         assert image.format == "JPEG"
         assert image.size == (100, height)
+
+
+def test_render_slots_follow_the_config(tmp_path):
+    """并发闸门默认 2，配多少就是多少，非法值夹回 1。"""
+    cozy = render.Renderer(tmp_path, tmp_path / "cache")
+    assert cozy._render_slots._value == 2
+
+    wide = render.Renderer(tmp_path, tmp_path / "cache", max_concurrent=5)
+    assert wide._render_slots._value == 5
+
+    bogus = render.Renderer(tmp_path, tmp_path / "cache", max_concurrent=0)
+    assert bogus._render_slots._value == 1
+
+
+@pytest.mark.anyio
+async def test_concurrent_renders_wait_for_a_free_slot(tmp_path, monkeypatch):
+    """5 张卡同时来，真正并行的只有 2 张，其余排队。"""
+    renderer = render.Renderer(tmp_path, tmp_path / "cache", max_concurrent=2)
+    active = 0
+    peak = 0
+
+    async def fake_inner(template_name, data):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0.05)
+        active -= 1
+        return None
+
+    monkeypatch.setattr(renderer, "_render_html_inner", fake_inner)
+    await asyncio.gather(*(renderer.render_html("sanity.html", {}) for _ in range(5)))
+    assert peak == 2

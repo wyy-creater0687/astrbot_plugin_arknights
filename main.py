@@ -237,6 +237,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
             self._templates_dir,
             Path(get_astrbot_plugin_data_path()) / PLUGIN_NAME / "render_cache",
             proxy_url=str(self.config.get("asset_proxy_url") or ""),
+            max_concurrent=self._render_concurrency(),
         )
         # Launch Chromium during startup so the first card does not pay for it.
         self._render_warm_task = asyncio.create_task(self._renderer.start())

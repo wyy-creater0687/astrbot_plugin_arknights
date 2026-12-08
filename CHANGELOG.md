@@ -39,7 +39,15 @@
 - 连胜 **≥ 100** 的角色在榜上以**红色**显示。
 - 新增 6 项 `advance_streak` 单测（首次 / 锚点续接 / 中途输局重置 / 锚点滚出且满窗口
   全胜 / 滚出但窗口内有输局 / 空窗口保持原值）。
-- 验证：`pytest tests` **290 passed / 0 skipped / 0 failed**；
+- 渲染加并发闸门：`Renderer` 新增 `max_concurrent`（配置项 **`render_concurrency`**，默认 2、
+  夹在 1~8），`render_html` 外面套一个 `asyncio.Semaphore`，超出的请求排队而不是一起压内存。
+  Chromium 每开一个 page 要几十 MB，之前几条指令同时来在 2C2G 机器上会直接顶到 swap；
+  图片下载原有的 24 槽信号量保持不变。
+- 容量实测（这台 2 核 / 1.7GB）：常驻 351MB；单张卡稳态 0.9s、冷启动首帧 2.4s，渲染后
+  内存涨到约 600~900MB。**同时 2 张是安全线**，3~4 张开始抢核（单张涨到 2~3s），
+  5 张以上触 swap。按峰值 10 条/分钟的实际流量，余量约 6~10 倍。
+- 新增 2 项测试：并发槽跟随配置（含 `0` 夹到 `1`）、5 张同时来只有 2 张真并行。
+- 验证：`pytest tests` **292 passed / 0 skipped / 0 failed**；
   `integration_check` **122 PASS / 0 FAIL**。
 
 ## 1.1.9 · 2026-12-06

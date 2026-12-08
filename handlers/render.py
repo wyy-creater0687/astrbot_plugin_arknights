@@ -17,6 +17,14 @@ import html as html_module
 
 
 class RenderMixin:
+    def _render_concurrency(self) -> int:
+        """同时渲染上限，夹在 1~8 之间（配置项 render_concurrency）。"""
+        try:
+            value = int(self.config.get("render_concurrency", 2) or 2)
+        except (TypeError, ValueError):
+            value = 2
+        return max(1, min(value, 8))
+
     async def _render(self, template: str, data: dict[str, Any]) -> Path | None:
         """Render a card image.
 
@@ -37,6 +45,7 @@ class RenderMixin:
                 cache_dir,
                 int(self.config.get("render_timeout", 30000) or 30000),
                 proxy_url=str(self.config.get("asset_proxy_url") or ""),
+                max_concurrent=self._render_concurrency(),
             )
         if self._base_css is None:
             try:

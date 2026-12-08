@@ -113,6 +113,7 @@ class Renderer:
         cache_dir: Path,
         timeout_ms: int = 30000,
         proxy_url: str = "",
+        max_concurrent: int = 2,
     ) -> None:
         """Initialize the renderer.
 
@@ -121,6 +122,9 @@ class Renderer:
             cache_dir: Directory that receives the rendered images.
             timeout_ms: Per render timeout in milliseconds.
             proxy_url: Optional proxy for public image downloads.
+            max_concurrent: 同时渲染的卡片数上限。Chromium 每开一个 page 都要
+                几十 MB 内存，2C2G 机器上不设上限时几条指令同时来就会把内存打满；
+                超出的请求在这里排队，而不是一起压内存。
         """
         self.templates_dir = Path(templates_dir)
         self.cache_dir = Path(cache_dir)
@@ -140,6 +144,9 @@ class Renderer:
         self._basename_index = None
         self._index_lock = asyncio.Lock()
         self._image_slots = asyncio.Semaphore(24)
+        # 渲染并发闸门：默认 2，跟着配置项 render_concurrency 走。
+        limit = 2 if max_concurrent is None else int(max_concurrent)
+        self._render_slots = asyncio.Semaphore(max(1, limit))
         # 镜像站健康度：raw.githubusercontent / jsdelivr 在国内经常整体不可达，
         # 每张图都去等一次 12 秒超时会让整张卡慢到几十秒。连续失败两次就把这个
         # 源停用十分钟，后面的图直接跳过它。
@@ -668,6 +675,13 @@ class Renderer:
         return page
 
     async def render_html(
+        self, template_name: str, data: dict[str, Any]
+    ) -> Path | None:
+        """Render a card, waiting for a free slot when too many run at once."""
+        async with self._render_slots:
+            return await self._render_html_inner(template_name, data)
+
+    async def _render_html_inner(
         self, template_name: str, data: dict[str, Any]
     ) -> Path | None:
         """Render a template to an image file.
