@@ -251,6 +251,12 @@ class StubEvent:
     def chain_result(self, chain):
         return ("chain", chain)
 
+    def image_result(self, path: str):
+        """Mirror AstrMessageEvent.image_result for the sign-in card path."""
+        from astrbot.api.message_components import Image
+
+        return self.chain_result([Image.fromFileSystem(str(path))])
+
 
 def registered_commands() -> set[str]:
     """Collect command names this plugin registered with AstrBot."""
@@ -477,16 +483,20 @@ async def main() -> int:
                 f"命中: {collide}" if collide else "0 hits",
             )
 
-    # ── 拦截器行为：漏前缀给提示、带前缀与 @ 时让路 ──
-    hints = await drive(
-        plugin_module.ArknightsPlugin.missing_prefix_hint(
-            plugin_module.ArknightsPlugin,
-            StubEvent("ark理智"),
-        )
+    # ── 拦截器行为：漏前缀时接管并直接执行、带前缀与 @ 时让路 ──
+    # 1.1.7 起处理器拆到 handlers/* 并以 mixin 方式挂回插件类，拦截器必须在
+    # 实例上跑：传类会让 self 变成类对象，mixin 里的 self.xxx 解析成未绑定
+    # 函数（TypeError: missing 1 required positional argument: 'event'）。
+    plugin = plugin_module.ArknightsPlugin(
+        context=SimpleNamespace(send_message=None), config={"feed_source": "official"}
     )
+    plugin.store = Store(Path("/tmp/ak-integration/users.json"))
+    plugin.store.path.unlink(missing_ok=True)
+    hinted = StubEvent("ark理智")
+    hints = await drive(plugin.missing_prefix_hint(hinted))
     check(
-        "漏写 ~ 时给出提示并拦下消息",
-        hints and hints[0][0] == "plain" and "~ark理智" in hints[0][1],
+        "漏写 ~ 时接管消息并直接执行指令",
+        hinted.stopped and hints and hints[0][0] == "plain" and "ark绑定" in hints[0][1],
         hints[0][1].replace("\n", " | ") if hints else "no result",
     )
     for label, kwargs in (
@@ -494,21 +504,18 @@ async def main() -> int:
         ("被 @ 唤醒时让路", {"text": "ark理智", "at_or_wake": True}),
         ("消息含 @ 他人时让路", {"text": "ark理智", "mentions": True}),
     ):
-        quiet = await drive(
-            plugin_module.ArknightsPlugin.missing_prefix_hint(
-                plugin_module.ArknightsPlugin, StubEvent(**kwargs)
-            )
+        quiet_event = StubEvent(**kwargs)
+        quiet = await drive(plugin.missing_prefix_hint(quiet_event))
+        check(
+            f"拦截器{label}",
+            not quiet and not quiet_event.stopped,
+            f"yielded {quiet}" if quiet else "silent",
         )
-        check(f"拦截器{label}", not quiet, f"yielded {quiet}" if quiet else "silent")
 
     # This plugin exercises the website source end to end (its `_announce` client
     # is stubbed below), so pin the source to `official`; `_announce_poll_job`
     # now routes through `_source_records`, which would otherwise need `_feed`.
-    plugin = plugin_module.ArknightsPlugin(
-        context=SimpleNamespace(send_message=None), config={"feed_source": "official"}
-    )
-    plugin.store = Store(Path("/tmp/ak-integration/users.json"))
-    plugin.store.path.unlink(missing_ok=True)
+    # （plugin 实例已在上面拦截器段落创建，此处复用。）
     renderer = Renderer(
         PLUGIN_ROOT / "templates", Path("/tmp/ak-integration/cache"), 30000
     )
@@ -1388,7 +1395,14 @@ async def main() -> int:
     )
 
     results = await drive(plugin.do_sign(StubEvent("/ark签到")))
-    check("ark签到 reports the awards", results and "合成玉x500" in results[0][1])
+    check(
+        "ark签到 renders the sign-in result card",
+        results
+        and results[0][0] == "chain"
+        and getattr(results[0][1][0], "path", None)
+        and Path(results[0][1][0].path).is_file(),
+        results[0][0] if results else "no result",
+    )
 
     results = await drive(plugin.list_bindings(StubEvent("/ark绑定列表")))
     check(
@@ -1412,7 +1426,16 @@ async def main() -> int:
     # an event-loop stall is skipped outright — a skipped announce poll means the
     # push slips a whole interval. Every job must carry a generous grace.
     jobs = {job.id: job for job in plugin.scheduler.get_jobs()}
-    check("四个定时任务都已注册", len(jobs) == 4, sorted(jobs))
+    expected_jobs = {
+        "arknights_prts_total",
+        "arknights_auto_sign",
+        "arknights_sanity_poll",
+        "arknights_announce_poll",
+        "arknights_health_watch",
+        "arknights_sign_startup_recovery",
+        "arknights_sign_delivery_recovery",
+    }
+    check("全部定时任务都已注册", expected_jobs <= set(jobs), sorted(jobs))
     check(
         "每个定时任务都有足够的 misfire 宽限",
         all((job.misfire_grace_time or 0) >= 300 for job in jobs.values()),

@@ -1,3 +1,21 @@
+## 1.1.10 · 2026-12-08
+
+- 修掉签到结果卡在 Linux 服务器上**一直退化成纯文字**：`core/sign_picture.py` 只认
+  `C:/Windows/Fonts/msyh.ttc`，云服务器是 Linux，`ImageFont.truetype` 每次都抛 OSError，
+  被 `do_sign` 的兜底吞成文本。现在 `_cjk_font()` 按 Windows msyh/simhei → 文泉驿
+  正黑/微米黑 → Noto CJK → DejaVu 的顺序取第一份存在的字体，全都没有才退化。
+- 漏前缀兜底拦截器**不再抢已经唤醒的消息**：`is_at_or_wake_command` 为真、文本以
+  `~`/`～` 开头、或消息里 @ 了别人时直接让路。此前它对这些消息先 `stop_event()` 再自己
+  执行一遍，@ 别人的消息也会误触发指令。
+- 两个签到恢复定时任务补 `misfire_grace_time=300`：原来吃 APScheduler 默认 1 秒，
+  事件循环卡顿即被跳过，而启动补偿只跑一次，错过就等于不补。
+- 修好第二套门禁 `tests/integration_check.py`：拦截器用例改在插件实例上跑（1.1.7 拆分后
+  传类会让 `self` 变成类对象，mixin 里的 `self.xxx` 解析成未绑定函数报
+  `missing 1 required positional argument: 'event'`），补 `StubEvent.image_result`，
+  签到断言跟上「出图」、定时任务断言跟上现有 7 个任务。
+- 验证：`pytest tests` **278 passed / 0 skipped / 0 failed**；
+  `integration_check` **122 PASS / 0 FAIL**。
+
 ## 1.1.9 · 2026-12-06
 
 - 盟约榜改为**历史归档**：森空岛只回最近 100 局，打出高层的局被挤出窗口后原本会从榜上消失；

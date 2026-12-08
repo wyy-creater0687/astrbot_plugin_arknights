@@ -309,6 +309,8 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
                 ),
                 id="arknights_sign_startup_recovery",
                 replace_existing=True,
+                # 开机补偿只跑一次，错过就永远不补；默认 1 秒宽限太苛刻。
+                misfire_grace_time=300,
             )
             self.scheduler.add_job(
                 self._recover_sign_job,
@@ -317,6 +319,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
                 replace_existing=True,
                 max_instances=1,
                 coalesce=True,
+                misfire_grace_time=300,
             )
             self.scheduler.start()
             test_request = self._sign_journal_path().with_name("sign_picture_test.json")
@@ -2390,6 +2393,16 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
     )
     async def missing_prefix_hint(self, event: AstrMessageEvent):
         """Route any ``ark...`` message, with or without a prefix or @."""
+        # 已经唤醒（~ 前缀 / @机器人）或消息 @ 了别人时让路：前者交给正常
+        # CommandFilter，后者本来就不是在叫机器人，抢着执行会打扰群聊。
+        if getattr(event, "is_at_or_wake_command", False):
+            return
+        if any(isinstance(seg, At) for seg in event.get_messages()):
+            return
+        if "".join(
+            seg.text for seg in event.get_messages() if isinstance(seg, Plain)
+        ).lstrip().startswith(("~", "～")):
+            return
         raw = "".join(
             seg.text for seg in event.get_messages() if isinstance(seg, Plain)
         ).strip()

@@ -13,7 +13,7 @@ from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 from pathlib import Path
 from typing import Any
 import asyncio
-import html
+import html as html_module
 
 
 class RenderMixin:

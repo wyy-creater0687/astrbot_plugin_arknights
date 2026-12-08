@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.9-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.10-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -416,6 +416,15 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.10 (2026-12-08)
+
+- 🖼 修复签到结果卡在 Linux 服务器上一直退化成纯文字：字体路径写死 `C:/Windows/Fonts`，
+  现按 Windows → 文泉驿 → Noto CJK → DejaVu 找第一份存在的字体，找不到才退化
+- 🚦 漏前缀兜底拦截器不再抢已唤醒（`~` 前缀 / @机器人）或 @ 了他人的消息，交给正常指令链路
+- ⏱ 两个签到恢复任务补 `misfire_grace_time=300`（原来吃默认 1 秒，事件循环卡一下就被跳过）
+- 🧪 修好第二套门禁：拦截器用例改在插件实例上跑、补齐 `image_result` 桩、断言跟上现状，
+  `integration_check` 122 项全 PASS
 
 ### 1.1.9 (2026-12-06)
 
