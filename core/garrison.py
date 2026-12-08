@@ -928,7 +928,9 @@ def rank_due_uids(
 # 这里把每次采集到的逐局盟约按 uid 归档，每个盟约只留最高的几局，
 # 让「曾经上榜」的记录长期留在榜上。
 BOND_ARCHIVE_PER_BOND = 5
-BOND_ARCHIVE_MAX_GAMES = 80
+# 26 个盟约 × 每盟约 5 局 = 130。上限必须不小于「每个盟约的头部都装得下」，
+# 否则容量一满就只能按时间砍，被砍的正是某个盟约的最高分。
+BOND_ARCHIVE_MAX_GAMES = 130
 BOND_ARCHIVE_VERSION = 1
 
 
@@ -944,7 +946,11 @@ def _prune_archive_games(
     per_bond: int = BOND_ARCHIVE_PER_BOND,
     cap: int = BOND_ARCHIVE_MAX_GAMES,
 ) -> list[dict[str, Any]]:
-    """每个盟约只留层数最高的 per_bond 局，整体不超过 cap 局。"""
+    """每个盟约保层数最高的 per_bond 局，整体不超过 cap 局。
+
+    ``cap`` 只限制总条数；只要并集没超限就一局都不砍，超限也优先保「多盟约
+    头部 + 高总分」的局，绝不按时间先砍老局。
+    """
     names = {
         str(bond.get("name") or "")
         for game in games
@@ -952,6 +958,8 @@ def _prune_archive_games(
         if bond.get("name")
     }
     keep: dict[int, dict[str, Any]] = {}
+    # 每个盟约自己层数最高的 per_bond 局，这就是要永久保留的集合。
+    # 其中可能有时间很老的局——那正是归档存在的理由，不能按时间砍。
     for name in names:
         ranked = sorted(
             (game for game in games if _bond_layer_of(game, name) > 0),
@@ -960,7 +968,23 @@ def _prune_archive_games(
         )[:per_bond]
         for game in ranked:
             keep[int(game.get("ts") or 0)] = game
-    return sorted(keep.values(), key=lambda game: -int(game.get("ts") or 0))[:cap]
+
+    if len(keep) <= cap:
+        return sorted(keep.values(), key=lambda game: -int(game.get("ts") or 0))
+
+    # 只有「光头部并集就超过 cap」时才会走到这里（盟约数 × per_bond 变大）。
+    # 按「同时是几个盟约的头部、层数多高」排序保 cap 条，尽量少丢分，
+    # 而不是按时间砍——时间新的局不一定分高。
+    def weight(game: dict[str, Any]) -> tuple[int, int]:
+        layers = [
+            int(bond.get("layer") or 0)
+            for bond in (game.get("bonds") or [])
+            if int(bond.get("layer") or 0) > 0
+        ]
+        return len(layers), sum(layers)
+
+    top = sorted(keep.values(), key=weight, reverse=True)[:cap]
+    return sorted(top, key=lambda game: -int(game.get("ts") or 0))
 
 
 def merge_bond_archive(archive: dict[str, Any], rows: list[dict[str, Any]]) -> int:

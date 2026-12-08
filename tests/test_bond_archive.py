@@ -8,7 +8,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.garrison import (  # noqa: E402
+    BOND_ARCHIVE_MAX_GAMES,
     BOND_ARCHIVE_PER_BOND,
+    _prune_archive_games,
     archive_rows,
     merge_bond_archive,
     merge_rows_with_archive,
@@ -75,3 +77,38 @@ def test_archive_rows_keep_display_fields():
     assert rows[0]["uid"] == "222"
     assert rows[0]["name"] == "某人#1234"
     assert rows[0].get("archived") is True
+
+def test_cap_never_drops_a_cold_bond_head():
+    """cap 是总条数上限，不能因为某局打得早就把它的高分挤掉。"""
+    # 25 个盟约最近各刷出 5 局高分，把容量塞满
+    hot = ["不屈", "乌萨斯", "伊比利亚", "助力", "卡西米尔", "叙拉古", "坚守", "奇迹",
+           "奥术", "投资人", "炎", "独行", "突袭", "精准", "绝技", "维多利亚", "聚合",
+           "莱塔尼亚", "萨尔贡", "调和", "谢拉格", "迅捷", "远见", "阿戈尔", "协防干员"]
+    games = []
+    for index, bond in enumerate(hot):
+        games.extend(game(50_000 + index * 100 + k, 500 + k, bond=bond) for k in range(5))
+    # 灵巧只在很早以前打出过成绩，这 5 局全是老时间戳
+    games.extend(game(1 + k, 300 + k, bond="灵巧") for k in range(5))
+
+    kept = {g["ts"] for g in _prune_archive_games(games)}
+    assert {1, 2, 3, 4, 5} <= kept, "老盟约的头部局不能被时间截断砍掉"
+    assert len(kept) <= BOND_ARCHIVE_MAX_GAMES
+
+
+def test_cap_only_bites_when_heads_alone_exceed_it():
+    """只有「各盟约头部并集」就超限时才截断，而且要保多盟约头部的高分局。"""
+    # 40 个虚构盟约 × 5 局 = 200 局头部，超过 cap
+    games = []
+    for index in range(40):
+        for k in range(5):
+            games.append(game(10_000 + index * 100 + k, 100 + k, bond=f"测试盟约{index}"))
+    kept = _prune_archive_games(games)
+    assert len(kept) == BOND_ARCHIVE_MAX_GAMES
+
+    # 一局同时是多个盟约的头部时，比只占一个盟约的单局更该留下
+    mixed = [game(999, 900, bond="灵巧", others=("精准", "奥术"))]
+    mixed.extend(
+        game(10_000 + i, 100, bond=f"测试盟约{i}") for i in range(40)
+    )
+    kept_mixed = _prune_archive_games(mixed)
+    assert 999 in {g["ts"] for g in kept_mixed}, "多盟约头部的高分局不能被挤掉"

@@ -13,7 +13,14 @@
   传类会让 `self` 变成类对象，mixin 里的 `self.xxx` 解析成未绑定函数报
   `missing 1 required positional argument: 'event'`），补 `StubEvent.image_result`，
   签到断言跟上「出图」、定时任务断言跟上现有 7 个任务。
-- 验证：`pytest tests` **278 passed / 0 skipped / 0 failed**；
+- 盟约归档的容量上限从 80 局提到 **130 局（26 盟约 × 每盟约 5 局）**，并且超限时
+  改成**先保「多盟约头部 + 高总分」的局**，不再按时间从老往新砍。原来的写法会在
+  容量满时把「打得早但层数最高」的那局砍掉——正是归档要解决的问题本身。
+  实录：某玩家 197 局并集被砍到 80 后，他在灵巧盟约的 5 局（最高 373 层）会全部消失。
+- 新增 2 项回归测试：`test_cap_never_drops_a_cold_bond_head`（老盟约头部不能被砍）、
+  `test_cap_only_bites_when_heads_alone_exceed_it`（只有头部并集超限才截断，且多盟约
+  头部的高分局优先保留）。
+- 验证：`pytest tests` **280 passed / 0 skipped / 0 failed**；
   `integration_check` **122 PASS / 0 FAIL**。
 
 ## 1.1.9 · 2026-12-06
