@@ -1,6 +1,6 @@
 """Tests for the garrison win-streak counter behind 连胜榜."""
 
-from core.garrison import current_streak
+from core.garrison import advance_streak, current_streak
 
 
 def game(win, end, difficulty="ABYSS"):
@@ -68,3 +68,39 @@ def test_no_ultimate_game_at_all():
 def test_difficulty_none_counts_every_tier():
     records = [game(True, 10, "NORMAL"), game(True, 20, "HARD"), game(True, 30)]
     assert current_streak(records, difficulty=None) == (3, 30)
+
+
+def series(*items):
+    """(ts, win) 按 ts 降序，模拟森空岛窗口内的逐局胜负。"""
+    return sorted(((ts, win) for ts, win in items), key=lambda item: -item[0])
+
+
+def test_first_collect_starts_from_the_window():
+    assert advance_streak(0, 0, series((30, True), (20, True), (10, False))) == (2, 30)
+
+
+def test_anchor_inside_window_extends_the_streak():
+    # 上次数到 100 连胜，锚点 20；此后 30/40 又赢两把
+    streak, anchor = advance_streak(100, 20, series((40, True), (30, True), (20, True), (10, True)))
+    assert (streak, anchor) == (102, 40)
+
+
+def test_a_loss_after_the_anchor_resets_instead_of_extending():
+    # 锚点 20 之后先输一把再赢两把 -> 只剩 2 连胜，不能续到 102
+    streak, anchor = advance_streak(100, 20, series((40, True), (30, True), (25, False), (20, True)))
+    assert (streak, anchor) == (2, 40)
+
+
+def test_anchor_rolled_out_but_window_is_full_of_wins():
+    # 100 局窗口全是胜局，锚点已被挤出去 -> 旧连胜 + 100
+    window = [(ts, True) for ts in range(200, 100, -1)]
+    assert advance_streak(100, 99, window) == (200, 200)
+
+
+def test_anchor_rolled_out_with_a_loss_inside_restarts():
+    window = [(200, False)] + [(ts, True) for ts in range(199, 100, -1)]
+    assert advance_streak(100, 99, window) == (0, 200)
+
+
+def test_empty_window_keeps_previous_state():
+    assert advance_streak(7, 55, []) == (7, 55)

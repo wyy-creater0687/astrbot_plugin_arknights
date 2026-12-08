@@ -21,8 +21,12 @@ from ..core.garrison import MAX_HISTORY
 from ..core.garrison import build_context
 from ..core.garrison import build_maps
 from ..core.garrison import build_note_context as build_garrison_note_context
+from ..core.garrison import advance_streak
 from ..core.garrison import current_streak
 from ..core.garrison import game_bond_rows
+from ..core.garrison import _game_stamp
+from ..core.garrison import _only_difficulty
+from ..core.garrison import ULTIMATE_DIFFICULTY
 from ..core.garrison import merge_bond_archive
 from ..core.garrison import merge_rows_with_archive
 from ..core.skland import SklandError
@@ -338,6 +342,14 @@ class GarrisonMixin:
                 # 连胜榜用：只算终极模拟（ABYSS），从最近一把往回数，赢一把加一，
                 # 遇败归零；其它难度不参与，既不加长也不打断。
                 streak, last_game = current_streak(records)
+                # 窗口内的逐局胜负，供跨 100 局窗口续算连胜（见 advance_streak）
+                series = sorted(
+                    (
+                        (int(_game_stamp(record)), int(record.get("completeState") or 0) == 1)
+                        for record in _only_difficulty(records, ULTIMATE_DIFFICULTY)
+                    ),
+                    key=lambda item: -item[0],
+                )
                 rows[uid] = {
                     "uid": uid,
                     "owner": owner,
@@ -352,12 +364,29 @@ class GarrisonMixin:
                     # 排行榜按「单盟约单局」排名：这里存该角色每一局终极模拟的
                     # 全部盟约层数，同一角色多局可以各自上榜，不合并、不去重。
                     "games": game_bond_rows(records, build_maps(resource)),
+                    "_streak_series": series,
                 }
 
         await asyncio.gather(
             *(fetch_user(owner, user) for owner, user in users.items()),
             return_exceptions=True,
         )
+        # 森空岛只给最近 100 局：用缓存里上一轮的 anchor 把连胜续上，
+        # 否则 100 连胜以上的人永远只能显示 100。
+        for uid, row in rows.items():
+            series = row.pop("_streak_series", None)
+            if not series:
+                continue
+            prev = cache.get(uid) or {}
+            streak, anchor = advance_streak(
+                int(prev.get("streak") or 0),
+                int(prev.get("streak_anchor") or 0),
+                series,
+            )
+            row["streak"] = streak
+            row["streak_anchor"] = anchor
+            if anchor:
+                row["last_game"] = anchor
         for uid, row in stale.items():
             rows.setdefault(uid, row)
         merged = dict(cache)

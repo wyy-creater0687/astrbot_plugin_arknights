@@ -96,6 +96,14 @@
         font-size: 11px;
         color: var(--muted);
       }
+      .gs-streak.long {
+        color: #ff6b6b;
+        text-shadow: 0 0 12px rgba(255, 90, 90, 0.35);
+      }
+      .gs-streak.long small {
+        color: #ff9a9a;
+      }
+
       .gs-streak {
         text-align: right;
         font-size: 24px;
@@ -148,7 +156,7 @@
             <div class="gs-name">{{ row.name }}</div>
             <div class="gs-meta">uid {{ row.uid }} · 最近一把 {{ row.last_text }}</div>
           </div>
-          <div class="gs-streak">{{ row.streak }}<small>连胜</small></div>
+          <div class="gs-streak{% if row.streak >= 100 %} long{% endif %}">{{ row.streak }}<small>连胜</small></div>
         </div>
         {% endfor %}
       {% else %}

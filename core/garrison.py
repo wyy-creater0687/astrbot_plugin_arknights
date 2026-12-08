@@ -282,6 +282,55 @@ def current_streak(
     return streak, (_game_stamp(ordered[0]) if ordered else 0)
 
 
+def advance_streak(
+    prev_streak: int,
+    prev_anchor: int,
+    series: list[tuple[int, bool]],
+) -> tuple[int, int]:
+    """Carry a win streak across the 100-game window.
+
+    森空岛只回最近 100 局，连胜超过 100 局时窗口里根本装不下，单纯「从最新
+    往回数」最多只能数到 100。这里用上一次采集留下的锚点续算：
+
+    * 锚点（上次数到的「最新一局」）还在本次窗口里：锚点之后新增的胜局直接
+      加到旧连胜上；如果中间夹了输局，连胜按输局之后重新算。
+    * 锚点已经滚出窗口，但本次窗口满 100 局且全胜：说明这段时间一局没输，
+      旧连胜直接 +100（窗口里没有一局被重复计数，锚点比窗口最老局还老）。
+
+    Args:
+        prev_streak: 上次记录的连胜数。
+        prev_anchor: 上次记录的锚点（那一局的 ts），0 表示没有。
+        series: 本次窗口内的 ``(ts, 是否胜利)``，按 ts 降序，只含终极模拟。
+
+    Returns:
+        ``(streak, anchor)``，anchor 是本次窗口最新一局的时间。
+    """
+    if not series:
+        return max(0, int(prev_streak or 0)), int(prev_anchor or 0)
+
+    latest = int(series[0][0])
+    win_run = 0
+    for _ts, win in series:
+        if not win:
+            break
+        win_run += 1
+
+    index = next(
+        (i for i, (ts, _win) in enumerate(series) if int(ts) == int(prev_anchor or 0)),
+        None,
+    )
+    if index is not None:
+        # 锚点之后（比锚点新）的局全是胜局 -> 续上旧连胜
+        if all(win for _ts, win in series[:index]):
+            return max(0, int(prev_streak or 0)) + index, latest
+        return win_run, latest
+
+    # 锚点不在窗口里：只有「满窗口全胜」才能确认连胜没断，按 100 局续一次
+    if prev_streak and len(series) >= 100 and win_run == len(series):
+        return int(prev_streak) + len(series), latest
+    return win_run, latest
+
+
 def build_user(
     player_info: dict[str, Any] | None,
     maps: dict[str, Any],
