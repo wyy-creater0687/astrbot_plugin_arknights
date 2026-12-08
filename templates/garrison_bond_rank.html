@@ -193,6 +193,19 @@
         color: var(--muted);
       }
 
+      .gb-archived {
+        display: inline-block;
+        margin-left: 5px;
+        padding: 0 5px;
+        border-radius: 5px;
+        font-size: 10px;
+        line-height: 1.6;
+        color: #ffe6a8;
+        background: rgba(255, 200, 90, 0.16);
+        border: 1px solid rgba(255, 200, 90, 0.35);
+        vertical-align: middle;
+      }
+
       .gb-time {
         grid-column: 4 / -1;
         margin-top: -6px;
@@ -268,7 +281,7 @@
             </div>
             {% endfor %}
           </div>
-          <div class="gb-time">{{ row.time }}</div>
+          <div class="gb-time">{{ row.time }}{% if row.archived %}<span class="gb-archived">归档</span>{% endif %}</div>
         </div>
         {% endfor %}
       {% else %}

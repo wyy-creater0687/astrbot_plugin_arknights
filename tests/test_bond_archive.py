@@ -154,3 +154,13 @@ def test_per_bond_config_keeps_more_games():
         b["layer"] for g in _prune_archive_games(games) for b in g["bonds"] if b["name"] == "叙拉古"
     ]
     assert len(default_layers) == 10
+
+
+def test_bond_rank_template_marks_archived_rows():
+    """卡片模板必须能标出「这局是从归档补回来的」。"""
+    root = Path(__file__).resolve().parents[1]
+    template = (root / "templates" / "garrison_bond_rank.html").read_text(encoding="utf-8")
+    handler = (root / "handlers" / "garrison.py").read_text(encoding="utf-8")
+    assert 'class="gb-archived"' in template
+    assert "row.archived" in template
+    assert '"archived": int(game.get("ts") or 0) not in live_ts' in handler
