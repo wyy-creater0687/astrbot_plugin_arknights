@@ -928,10 +928,10 @@ def rank_due_uids(
 # 这里把每次采集到的逐局盟约按 uid 归档，每个盟约只留最高的几局，
 # 让「曾经上榜」的记录长期留在榜上。
 # 只收「终极模拟 + 通关」的局：输掉的局层数不可比，非终极难度也不参与排名。
-BOND_ARCHIVE_PER_BOND = 5
-# 26 个盟约 × 每盟约 5 局 = 130。上限必须不小于「每个盟约的头部都装得下」，
-# 否则容量一满就只能按时间砍，被砍的正是某个盟约的最高分。
-BOND_ARCHIVE_MAX_GAMES = 130
+BOND_ARCHIVE_PER_BOND = 10
+# 总条数下限：26 个盟约 × 每盟约 10 局 = 260。实际容量按「当前出现的盟约数 ×
+# 每盟约保留数」自动放大（见 _prune_archive_games），保证头部永远装得下。
+BOND_ARCHIVE_MAX_GAMES = 260
 BOND_ARCHIVE_VERSION = 1
 
 
@@ -945,7 +945,7 @@ def _bond_layer_of(game: dict[str, Any], bond_name: str) -> int:
 def _prune_archive_games(
     games: list[dict[str, Any]],
     per_bond: int = BOND_ARCHIVE_PER_BOND,
-    cap: int = BOND_ARCHIVE_MAX_GAMES,
+    cap: int | None = None,
 ) -> list[dict[str, Any]]:
     """每个盟约保层数最高的 per_bond 局，整体不超过 cap 局。
 
@@ -958,6 +958,9 @@ def _prune_archive_games(
         for bond in (game.get("bonds") or [])
         if bond.get("name")
     }
+    if cap is None:
+        # 箱子大小跟着规则走：有多少个盟约，就至少给「每个盟约 per_bond 局」留位。
+        cap = max(BOND_ARCHIVE_MAX_GAMES, len(names) * max(1, per_bond))
     keep: dict[int, dict[str, Any]] = {}
     # 每个盟约自己层数最高的 per_bond 局，这就是要永久保留的集合。
     # 其中可能有时间很老的局——那正是归档存在的理由，不能按时间砍。
@@ -988,7 +991,12 @@ def _prune_archive_games(
     return sorted(top, key=lambda game: -int(game.get("ts") or 0))
 
 
-def merge_bond_archive(archive: dict[str, Any], rows: list[dict[str, Any]]) -> int:
+def merge_bond_archive(
+    archive: dict[str, Any],
+    rows: list[dict[str, Any]],
+    *,
+    per_bond: int = BOND_ARCHIVE_PER_BOND,
+) -> int:
     """把本次采集的逐局盟约并进归档，返回新增局数。
 
     Args:
@@ -1031,7 +1039,7 @@ def merge_bond_archive(archive: dict[str, Any], rows: list[dict[str, Any]]) -> i
             )
             seen.add(ts)
             added += 1
-        bucket["games"] = _prune_archive_games(games)
+        bucket["games"] = _prune_archive_games(games, per_bond=per_bond)
     return added
 
 

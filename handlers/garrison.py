@@ -367,7 +367,12 @@ class GarrisonMixin:
         # 之后盟约榜仍然能看到它。
         try:
             archive = self._load_bond_archive()
-            added = merge_bond_archive(archive, list(rows.values()))
+            # 每个盟约保留几局由配置决定；1~20 之外的值夹回合法区间。
+            per_bond = int(self.config.get("bond_archive_per_bond", 10) or 10)
+            per_bond = max(1, min(per_bond, 20))
+            added = merge_bond_archive(
+                archive, list(rows.values()), per_bond=per_bond
+            )
             if added:
                 self._save_bond_archive(archive)
         except Exception:  # noqa: BLE001 - 归档失败不影响本次查询

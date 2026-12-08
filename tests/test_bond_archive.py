@@ -45,14 +45,14 @@ def test_merge_dedupes_same_game():
 
 def test_prune_keeps_only_top_layers_per_bond():
     archive = {}
-    games = [game(1000 + i, i + 1) for i in range(10)]
+    games = [game(1000 + i, i + 1) for i in range(20)]
     merge_bond_archive(archive, [row(games=games)])
     layers = sorted(
         b["layer"] for g in archive["111"]["games"] for b in g["bonds"] if b["name"] == "叙拉古"
     )
     assert len(layers) == BOND_ARCHIVE_PER_BOND
-    # 10 局里只留层数最高的 5 局
-    assert set(layers) == {6, 7, 8, 9, 10}
+    # 20 局里只留层数最高的 BOND_ARCHIVE_PER_BOND 局
+    assert set(layers) == set(range(21 - BOND_ARCHIVE_PER_BOND, 21))
 
 
 def test_archive_survives_when_game_leaves_100_window():
@@ -97,21 +97,24 @@ def test_cap_never_drops_a_cold_bond_head():
 
 def test_cap_only_bites_when_heads_alone_exceed_it():
     """只有「各盟约头部并集」就超限时才截断，而且要保多盟约头部的高分局。"""
-    # 40 个虚构盟约 × 5 局 = 200 局头部，超过 cap
+    # 40 个虚构盟约 × 5 局 = 200 局头部；显式把 cap 压在 130 来验证兜底截断
     games = []
     for index in range(40):
         for k in range(5):
             games.append(game(10_000 + index * 100 + k, 100 + k, bond=f"测试盟约{index}"))
-    kept = _prune_archive_games(games)
-    assert len(kept) == BOND_ARCHIVE_MAX_GAMES
+    kept = _prune_archive_games(games, cap=130)
+    assert len(kept) == 130
 
     # 一局同时是多个盟约的头部时，比只占一个盟约的单局更该留下
     mixed = [game(999, 900, bond="灵巧", others=("精准", "奥术"))]
     mixed.extend(
         game(10_000 + i, 100, bond=f"测试盟约{i}") for i in range(40)
     )
-    kept_mixed = _prune_archive_games(mixed)
+    kept_mixed = _prune_archive_games(mixed, cap=130)
     assert 999 in {g["ts"] for g in kept_mixed}, "多盟约头部的高分局不能被挤掉"
+
+    # 不传 cap 时，容量自动按「盟约数 × 每盟约保留数」放大，一局都不用砍
+    assert len(_prune_archive_games(games)) == 200
 
 
 def test_lost_games_are_not_archived():
@@ -135,3 +138,19 @@ def test_non_ultimate_difficulty_is_not_archived():
     merge_bond_archive(archive, [row(games=[normal, abyss])])
     ts = {g["ts"] for g in archive["111"]["games"]}
     assert ts == {400}
+
+
+def test_per_bond_config_keeps_more_games():
+    """每盟约保留数可配置：调大后头部跟着变多，箱子总容量同步放大。"""
+    games = [game(1_000 + i, i + 1) for i in range(20)]
+    ten = _prune_archive_games(games, per_bond=10)
+    layers = sorted(
+        b["layer"] for g in ten for b in g["bonds"] if b["name"] == "叙拉古"
+    )
+    assert len(layers) == 10
+    assert set(layers) == set(range(11, 21))
+    # 默认值就是 10：不传参数时也按 10 局保留
+    default_layers = [
+        b["layer"] for g in _prune_archive_games(games) for b in g["bonds"] if b["name"] == "叙拉古"
+    ]
+    assert len(default_layers) == 10

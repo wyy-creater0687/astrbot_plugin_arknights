@@ -121,5 +121,10 @@
     "type": "bool",
     "default": false,
     "hint": "2C2G 小内存服务器建议关闭；关闭后头像按需加载，避免启动时 CPU/内存被全部账号的预加载占满"
+  },
+  "bond_archive_per_bond": {
+    "type": "int",
+    "description": "盟约榜归档：每个盟约保留的最高分局数（默认 10，越大历史越厚、文件越大）",
+    "default": 10
   }
 }
