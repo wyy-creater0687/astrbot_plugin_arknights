@@ -448,8 +448,13 @@ def build_note_context(
     player_info: dict[str, Any] | None,
     char_names: dict[str, str] | None,
     historical_best: int = 0,
+    career: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build the Stronghold Protocol summary (卫戍便签) context."""
+    """Build the Stronghold Protocol summary (卫戍便签) context.
+
+    ``career`` 来自 ``/api/ms/.../garrison/info``：森空岛只回最近 100 局明细，
+    生涯总场次/胜场只能从这里拿。缺失时便签退回「只统计窗口内 100 局」的旧版。
+    """
     maps = build_maps(resource)
     raw_records = [record for record in (records or []) if isinstance(record, dict)]
     total = len(raw_records)
@@ -526,7 +531,40 @@ def build_note_context(
     season = seasons[0] if seasons else {}
     version_info = (resource or {}).get("versionInfo") or {}
 
+    career_block: dict[str, Any] = {}
+    if isinstance(career, dict) and career:
+        multi_cnt = _safe_int(career.get("totalMultiBattleCnt"))
+        multi_win = _safe_int(career.get("totalMultiBattleWinCnt"))
+        single_cnt = _safe_int(career.get("totalSingleBattleCnt"))
+        single_win = _safe_int(career.get("totalSingleBattleWinCnt"))
+        if multi_cnt or single_cnt:
+            career_block = {
+                "multi": (multi_cnt, multi_win, _percent(multi_win, multi_cnt)),
+                "single": (single_cnt, single_win, _percent(single_win, single_cnt)),
+            }
+
+    modes_career: list[dict[str, Any]] = []
+    if career_block:
+        modes_career = [
+            {
+                "label": "联合模拟",
+                "win": career_block["multi"][1],
+                "total": career_block["multi"][0],
+                "rate": career_block["multi"][2],
+                "bar": career_block["multi"][2],
+            },
+            {
+                "label": "独立模拟",
+                "win": career_block["single"][1],
+                "total": career_block["single"][0],
+                "rate": career_block["single"][2],
+                "bar": career_block["single"][2],
+            },
+        ]
+
     return {
+        "career": career_block,
+        "modes_career": modes_career,
         "season_name": str(season.get("name") or ""),
         "version": str(version_info.get("versionId") or "-"),
         "phase_name": str(version_info.get("phaseName") or ""),

@@ -89,30 +89,30 @@
 
       .gn-stats {
         display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 14px;
-        margin-bottom: 20px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+        margin-bottom: 12px;
       }
       .gn-stat {
-        padding: 16px 18px;
+        padding: 8px 14px;
         border: 1px solid var(--line);
         border-radius: 10px;
         background: var(--panel-alt);
       }
       .gn-stat .gn-k {
-        font-size: 13px;
+        font-size: 11px;
         color: var(--label);
-        margin-bottom: 8px;
+        margin-bottom: 2px;
       }
       .gn-stat .gn-v {
-        font-size: 38px;
+        font-size: 26px;
         line-height: 1;
         font-weight: 800;
         color: var(--theme);
       }
       .gn-stat .gn-v em {
-        margin-left: 5px;
-        font-size: 14px;
+        margin-left: 4px;
+        font-size: 11px;
         font-style: normal;
         font-weight: 500;
         color: var(--label);
@@ -440,6 +440,32 @@
       </div>
 
       <div class="gn-stats">
+        {% if note.career %}
+        <div class="gn-stat">
+          <div class="gn-k">多人场次</div>
+          <div class="gn-v">{{ note.career.multi[0] }}<em>场</em></div>
+        </div>
+        <div class="gn-stat">
+          <div class="gn-k">多人胜率</div>
+          <div class="gn-v">{{ note.career.multi[2] }}<em>% · {{ note.career.multi[1] }} 胜</em></div>
+        </div>
+        <div class="gn-stat">
+          <div class="gn-k">单人场次</div>
+          <div class="gn-v">{{ note.career.single[0] }}<em>场</em></div>
+        </div>
+        <div class="gn-stat">
+          <div class="gn-k">单人胜率</div>
+          <div class="gn-v">{{ note.career.single[2] }}<em>% · {{ note.career.single[1] }} 胜</em></div>
+        </div>
+        <div class="gn-stat">
+          <div class="gn-k">奖杯</div>
+          <div class="gn-v">{{ note.trophy }}</div>
+        </div>
+        <div class="gn-stat">
+          <div class="gn-k">单人最佳记录</div>
+          <div class="gn-v">{{ note.best_level }}<em>{{ note.best_label }}</em></div>
+        </div>
+        {% else %}
         <div class="gn-stat">
           <div class="gn-k">总场数</div>
           <div class="gn-v">{{ note.total_display }}<em>场</em></div>
@@ -459,35 +485,22 @@
           <div class="gn-k">最佳记录</div>
           <div class="gn-v">{{ note.best_level }}<em>{{ note.best_label }}</em></div>
         </div>
+        {% endif %}
       </div>
 
       <section class="gn-section">
-        <h2>各难度通关</h2>
-        {% if note.difficulties %}
-          {% for row in note.difficulties %}
-          <div class="gn-row">
-            <span class="gn-label">{{ row.label }}</span>
-            <div class="gn-track"><div class="gn-fill" style="width: {{ row.bar }}%"></div></div>
-            <div class="gn-value">
-              <span>{{ row.pass }} / {{ row.total }}</span>
-              <b>{{ '%.1f'|format(row.rate) }}%</b>
-            </div>
-          </div>
-          {% endfor %}
-        {% else %}
-          <div class="gn-empty">暂无难度记录</div>
-        {% endif %}
-      </section>
-
-      <section class="gn-section">
-        <h2>模式分布</h2>
+        <h2>模式分布{% if note.career %} <span style="font-size:12px;font-weight:400;color:#8a93a6">生涯</span>{% endif %}</h2>
         {% if note.modes %}
-          {% for row in note.modes %}
+          {% for row in (note.modes_career if note.career else note.modes) %}
           <div class="gn-row">
             <span class="gn-label">{{ row.label }}</span>
             <div class="gn-track"><div class="gn-fill" style="width: {{ row.bar }}%"></div></div>
             <div class="gn-value">
+              {% if note.career %}
+              <span>{{ row.win }} / {{ row.total }} 场</span>
+              {% else %}
               <span>{{ row.pass }} / {{ row.total }}</span>
+              {% endif %}
               <b>{{ '%.1f'|format(row.rate) }}%</b>
             </div>
           </div>

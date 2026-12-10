@@ -669,7 +669,7 @@ class Renderer:
         )
         await page.evaluate(
             "timeout => Promise.race([Promise.all(Array.from(document.images).map(img => img.complete ? null : new Promise(resolve => { img.onload = resolve; img.onerror = resolve; }))), new Promise(resolve => setTimeout(resolve, timeout))])",
-            timeout_ms or 25000,
+            timeout_ms or 15000,
         )
         await self._fit_secretary_artwork(page)
         return page

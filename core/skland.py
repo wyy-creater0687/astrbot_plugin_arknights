@@ -948,6 +948,31 @@ class SklandClient:
         self._check(data)
         return (data.get("data") or {}).get("records") or []
 
+    async def get_garrison_career(
+        self, cred: Credential, uid: str
+    ) -> dict[str, Any]:
+        """Fetch a role's Stronghold Protocol career summary.
+
+        与 history-log 不同，这个接口（``/api/ms/.../garrison/info``）额外返回
+        ``career``：生涯总场次/胜场、单人/多人分开统计。森空岛只给最近 100 局
+        明细，超过部分只有这里的汇总数字。
+
+        Args:
+            cred: Skland credential pair.
+            uid: Role uid.
+
+        Returns:
+            The ``career`` dict; empty when the server returns nothing usable.
+        """
+        did = await self.get_device_id()
+        url = f"{self.zonai_base}/api/ms/game/arknights/garrison/info?uid={uid}"
+        data = await self._request(
+            "GET", url, headers=self._signed_headers(url, "GET", None, cred, did)
+        )
+        self._check(data)
+        career = (data.get("data") or {}).get("career")
+        return career if isinstance(career, dict) else {}
+
     async def sign_arknights(
         self, cred: Credential, binding: UserBinding
     ) -> SignInResult:
