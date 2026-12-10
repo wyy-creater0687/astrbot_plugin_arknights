@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      {{ base_css | safe }}
+
+      .card.t-garrison-winrate {
+        --theme: #7dd3fc;
+        --theme-2: #a78bfa;
+        --theme-soft: rgba(125, 211, 252, 0.1);
+        width: 900px;
+        padding: 34px 38px 24px;
+        background-image: linear-gradient(165deg, #101b18 0%, #0b0d14 72%);
+      }
+      .card.t-garrison-winrate::after {
+        display: none;
+      }
+
+      .gs-top {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+      .gs-title {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 34px;
+        font-weight: 800;
+        letter-spacing: 2px;
+      }
+      .gs-title::before {
+        content: "";
+        width: 6px;
+        height: 32px;
+        border-radius: 3px;
+        background: linear-gradient(180deg, var(--theme), var(--theme-2));
+        box-shadow: 0 0 14px color-mix(in srgb, var(--theme) 60%, transparent);
+      }
+      .gs-sub {
+        margin-bottom: 22px;
+        font-size: 13px;
+        color: var(--label);
+      }
+
+      .gs-head,
+      .gs-row {
+        display: grid;
+        grid-template-columns: 64px minmax(0, 1fr) 168px;
+        align-items: center;
+        gap: 14px;
+      }
+      .gs-head {
+        padding: 0 12px 8px;
+        font-size: 12px;
+        color: var(--muted);
+        border-bottom: 1px solid var(--line);
+      }
+      .gs-head span:nth-child(3) {
+        text-align: right;
+      }
+
+      .gs-row {
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .gs-row:last-child {
+        border-bottom: 0;
+      }
+      .gs-row.is-me {
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--theme) 9%, transparent);
+      }
+      .gs-rank {
+        font-size: 18px;
+        font-weight: 800;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .gs-row:nth-child(2) .gs-rank,
+      .gs-row:nth-child(3) .gs-rank,
+      .gs-row:nth-child(4) .gs-rank {
+        color: var(--theme);
+      }
+      .gs-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .gs-meta {
+        margin-top: 3px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .gs-rate {
+        text-align: right;
+        font-size: 24px;
+        font-weight: 800;
+        color: var(--theme);
+        font-variant-numeric: tabular-nums;
+      }
+      .gs-rate small {
+        margin-left: 5px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+
+      .gs-foot {
+        margin-top: 16px;
+        padding-top: 14px;
+        border-top: 1px solid var(--line);
+        font-size: 12px;
+        line-height: 1.7;
+        color: var(--label);
+      }
+      .gs-empty {
+        padding: 30px 4px;
+        text-align: center;
+        font-size: 14px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card t-garrison-winrate">
+      <div class="gs-top">
+        <div class="gs-title">{{ rank.title }}</div>
+      </div>
+      <div class="gs-sub">
+        {{ rank.subtitle }}
+      </div>
+
+      {% if rank.entries %}
+      <div class="gs-head">
+        <span>名次</span>
+        <span>角色</span>
+        <span>胜率</span>
+      </div>
+        {% for row in rank.entries %}
+        <div class="gs-row{% if row.is_me %} is-me{% endif %}">
+          <div class="gs-rank">#{{ row.rank }}</div>
+          <div>
+            <div class="gs-name">{{ row.name }}</div>
+            <div class="gs-meta">uid {{ row.uid }} · 最近一把 {{ row.last_text }}</div>
+          </div>
+          <div class="gs-rate">{{ '%.1f'|format(row.rate) }}<small>% · {{ row.wins }}/{{ row.total }} 场</small></div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="gs-empty">还没有人打够 {{ rank.min_games }} 局终极模拟</div>
+      {% endif %}
+
+      <div class="gs-foot">
+        数据来源：森空岛卫戍协议接口 · 联合模拟（多人） · 完整生涯场次与胜场 ·
+        胜率 = 胜场 ÷ 场次（生涯统计按模式拆分，不区分难度）；
+        只列出至少 {{ rank.min_games }} 局的角色 · 刷新 {{ rank.updated }}
+      </div>
+    </div>
+  </body>
+</html>

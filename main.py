@@ -177,7 +177,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
             )
 
             PUBLIC_COMMANDS.setdefault(PLUGIN_NAME, set()).update(
-                {"arkmaa", "ark海嗣", "ark插件仓库", "连胜榜"}
+                {"arkmaa", "ark海嗣", "ark插件仓库", "连胜榜", "胜率榜"}
             )
         except ImportError:
             pass  # The optional deployment policy is not part of upstream AstrBot.

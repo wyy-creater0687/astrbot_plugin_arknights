@@ -127,6 +127,7 @@ EXPECTED_COMMANDS = {
     "ark帮助",
     "ark插件仓库",
     "连胜榜",
+    "胜率榜",
     "ark绑定",
     "ark绑定列表",
     "ark切换绑定",
