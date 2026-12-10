@@ -58,3 +58,19 @@ def test_sorted_by_rate_then_games():
 
 def test_rows_without_any_data_are_skipped():
     assert winrate_rows([row("x")]) == []
+
+
+def test_min_rate_filters_low_winrate():
+    """胜率低于门槛的不上榜（默认门槛 20%）。"""
+    rows = [
+        row("high", career=(100, 60)),   # 60%
+        row("edge", career=(100, 20)),   # 20% 整，不算「超过」
+        row("low", career=(100, 10)),    # 10%
+    ]
+    kept = [item["uid"] for item in winrate_rows(rows, min_rate=20.0)]
+    assert kept == ["high"]
+
+
+def test_min_rate_zero_keeps_everyone():
+    rows = [row("a", career=(100, 1))]
+    assert [item["uid"] for item in winrate_rows(rows)] == ["a"]
