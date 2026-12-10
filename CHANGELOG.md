@@ -1,3 +1,26 @@
+## 1.1.12 · 2026-12-10
+
+- 卫戍便签接入**生涯汇总**：新增 `SklandClient.get_garrison_career()`，读
+  `/api/ms/game/arknights/garrison/info` 的 `career`。森空岛明细只给最近 100 局，
+  生涯总场次/胜场只能从这里拿。
+- 便签顶部改成 **3 行 × 2 格**：多人场次 / 多人胜率 · 单人场次 / 单人胜率 ·
+  奖杯 / 单人最佳记录。胜率按各自模式算（多人 43/133 = 32.3%，单人 109/285 = 38.2%）。
+- 删除「各难度通关」：`career` 只有整体高难胜场，没有按 绝境/终极/快速 拆分，
+  窗口内统计与生涯数字并排会让人误以为分母是生涯。
+- 「模式分布」改生涯口径（联合/独立模拟的生涯胜率），标题标注「生涯」。
+- 兼容与回退：`_garrison_data` 返回 4 元组（带 career），旧 3 元组调用按 `payload[:3]`
+  兼容；`career` 为空时便签回退旧版四格 + 窗口内模式分布。
+- 修好 `arkmaa`：AstrBot 4.30 升级重建 venv 时把 `brotli` 清掉了，而 HiWiki 镜像
+  不管 `Accept-Encoding` 怎么写都回 `br`，于是每次查最新版都抛
+  `Brotli decoder is not available`。已装回 `brotli 1.2.1`
+  （`requirements.txt` 本来就钉了 `brotli>=1.1.0`），现在能正常返回
+  `v6.23.3` 与 CDN 直链。
+- 渲染等图上限 25s → **15s**：图源（prts.wiki 等）慢的时候，整张卡会被图片等待拖到
+  30s 渲染超时、退化成文字。缩短后缺图标也能出图；`integration_check` 里
+  `ark便签 renders an image` 的假红也一并消失。
+- 验证：`pytest tests` **297 passed / 0 skipped / 0 failed**；
+  `integration_check` **124 PASS / 0 FAIL**。
+
 ## 1.1.11 · 2026-12-08
 
 - 修掉「连胜榜」与盟约榜正则重复响应：`连胜榜` 是 `@filter.command` 注册的指令，

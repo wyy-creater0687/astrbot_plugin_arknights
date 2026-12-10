@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.11-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.12-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -416,6 +416,15 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.12 (2026-12-10)
+
+- 📊 卫戍便签接入**生涯数据**：多人/单人场次与胜率分成上下两行，不再只有「最近 100 局」
+- 🧹 删除「各难度通关」（生涯没有按难度拆分，和窗口内统计并排容易误解）
+- 🔁 模式分布改用生涯口径，标题标注「生涯」
+- 🛟 生涯接口失败时自动回退旧版四格布局
+- 🛠 修好 `arkmaa`（补回 brotli 依赖），能正常查到 MAA 最新版镜像
+- 🖼 渲染等图上限 25s → 15s，图源慢时不再整卡超时退化文字
 
 ### 1.1.11 (2026-12-08)
 

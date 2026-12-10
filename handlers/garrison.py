@@ -428,12 +428,17 @@ class GarrisonMixin:
             )
             cred = await self.skland.get_credential(authorization)
             data = await self._player_data(user, binding)
-            resource, records = await GarrisonClient(self.skland).fetch(
-                cred, str(binding.get("uid") or "")
-            )
+            uid = str(binding.get("uid") or "")
+            resource, records = await GarrisonClient(self.skland).fetch(cred, uid)
         except (SklandError, GarrisonError) as exc:
             return None, await self._report_query_error(event, exc)
-        return (resource, records, data), None
+        # 生涯汇总（总场次/胜场）只在便签用；失败不影响战绩本身。
+        career: dict[str, Any] = {}
+        try:
+            career = await self.skland.get_garrison_career(cred, uid)
+        except SklandError:
+            career = {}
+        return (resource, records, data, career), None
 
     async def _garrison_context(
         self,
@@ -447,7 +452,7 @@ class GarrisonMixin:
         payload, error = await self._garrison_data(event)
         if error or payload is None:
             return None, error
-        resource, records, data = payload
+        resource, records, data = payload[:3]
         await self._gamedata.ensure()
         context = build_context(
             resource,
@@ -553,7 +558,7 @@ class GarrisonMixin:
         if error or payload is None:
             yield event.plain_result(error or "查询失败")
             return
-        resource, records, data = payload
+        resource, records, data = payload[:3]
         await self._gamedata.ensure()
         total = min(target, len(records))
         if total <= 0:
@@ -663,7 +668,8 @@ class GarrisonMixin:
         if error or payload is None:
             yield event.plain_result(error or "查询失败")
             return
-        resource, records, data = payload
+        resource, records, data = payload[:3]
+        career = payload[3] if len(payload) > 3 else {}
         await self._gamedata.ensure()
         uid = str((data.get("status") or {}).get("uid") or "")
         best_records = self._load_garrison_best()
@@ -674,6 +680,7 @@ class GarrisonMixin:
             data,
             self._gamedata.char_names,
             historical_best=historical_best,
+            career=career,
         )
         if uid and note["best_level"] > historical_best:
             best_records[uid] = note["best_level"]

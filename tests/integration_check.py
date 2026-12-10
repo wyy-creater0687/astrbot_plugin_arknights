@@ -1318,7 +1318,11 @@ async def main() -> int:
             and getattr(results[0][1][0], "path", None)
             and Path(results[0][1][0].path).is_file()
         )
-        check(f"{label} renders an image", bool(image_ok))
+        check(
+            f"{label} renders an image",
+            bool(image_ok),
+            repr(results)[:220],
+        )
 
     # Sanity alerts need a binding, so this runs after the one above.
     results = await drive(
