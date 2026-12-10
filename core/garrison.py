@@ -438,12 +438,14 @@ def _safe_int(value: Any) -> int:
 
 
 WINRATE_MIN_GAMES = 10
+WINRATE_MIN_RATE = 20.0
 
 
 def winrate_rows(
     rows: list[dict[str, Any]] | None,
     *,
     min_games: int = WINRATE_MIN_GAMES,
+    min_rate: float = 0.0,
     difficulty: str | None = ULTIMATE_DIFFICULTY,
     mode: str | None = "MULTI",
 ) -> list[dict[str, Any]]:
@@ -455,6 +457,7 @@ def winrate_rows(
     Args:
         rows: ``garrison_rank`` shaped rows, each carrying ``games``.
         min_games: 少于这个场次不参与排名，避免 1 局 100% 霸榜。
+        min_rate: 胜率低于这个百分数的不上榜（默认 0 = 不过滤）。
         difficulty: 只统计这一档；默认终极模拟。
         mode: 只统计这种模式；默认 ``MULTI``（联合模拟 / 多人）。旧缓存没有
             该字段的局会被跳过，等分层刷新重采后自然补齐。
@@ -469,10 +472,11 @@ def winrate_rows(
         if isinstance(career, list) and len(career) == 2 and int(career[0] or 0) > 0:
             total = int(career[0])
             wins = int(career[1])
-            if total < min_games:
+            rate = _percent(wins, total)
+            if total < min_games or (min_rate and rate <= min_rate):
                 continue
             ranked.append({**row, "wins": wins, "total": total,
-                           "rate": _percent(wins, total), "scope": "career"})
+                           "rate": rate, "scope": "career"})
             continue
 
         games = []
@@ -490,6 +494,9 @@ def winrate_rows(
         if total < min_games:
             continue
         wins = sum(1 for game in games if game.get("success") is True)
+        rate = _percent(wins, total)
+        if min_rate and rate <= min_rate:
+            continue
         ranked.append(
             {
                 **row,

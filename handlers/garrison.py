@@ -23,6 +23,7 @@ from ..core.garrison import build_maps
 from ..core.garrison import build_note_context as build_garrison_note_context
 from ..core.garrison import advance_streak
 from ..core.garrison import winrate_rows
+from ..core.garrison import WINRATE_MIN_RATE
 from ..core.garrison import WINRATE_MIN_GAMES
 from ..core.garrison import current_streak
 from ..core.garrison import game_bond_rows
@@ -851,12 +852,13 @@ class GarrisonMixin:
             "entries": entries,
             "total": active_total,
             "min_games": min_games,
+            "min_rate": WINRATE_MIN_RATE,
             "updated": datetime.fromtimestamp(updated).strftime("%m-%d %H:%M"),
             "title": "卫戍协议 · 胜率榜",
             "subtitle": (
                 f"多人 · 完整生涯（森空岛生涯按模式拆分，不按难度） · "
-                f"胜率 = 胜场 ÷ 场次 · 至少 {min_games} 局才上榜 · "
-                f"共 {active_total} 个角色"
+                f"胜率 = 胜场 ÷ 场次 · 至少 {min_games} 局且胜率 > "
+                f"{WINRATE_MIN_RATE:g}% 才上榜 · 共 {active_total} 个角色"
             ),
         }
         image = await self._render("garrison_winrate.html", {"rank": context})
@@ -880,15 +882,19 @@ class GarrisonMixin:
         rows, updated = await self._collect_garrison_rank(
             requester_uid=await self._caller_uid(event)
         )
-        ranked = winrate_rows(rows, min_games=WINRATE_MIN_GAMES)
+        ranked = winrate_rows(
+            rows,
+            min_games=WINRATE_MIN_GAMES,
+            min_rate=WINRATE_MIN_RATE,
+        )
         if not ranked:
             yield event.plain_result(
-                f"还没有人打够 {WINRATE_MIN_GAMES} 局多人模式，胜率榜暂时是空的。"
+                f"还没有人达到「{WINRATE_MIN_GAMES} 局且胜率 > "
+                f"{WINRATE_MIN_RATE:g}%」，胜率榜暂时是空的。"
             )
             return
-        entries = self._garrison_rank_entries(
-            ranked, await self._caller_uid(event), limit=40
-        )
+        # 不看名次上限：胜率过线的全部上榜。
+        entries = self._garrison_rank_entries(ranked, await self._caller_uid(event))
         async for result in self._emit_winrate_rank(
             event, entries, len(ranked), updated, WINRATE_MIN_GAMES
         ):
