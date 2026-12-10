@@ -437,6 +437,75 @@ def _safe_int(value: Any) -> int:
         return 0
 
 
+WINRATE_MIN_GAMES = 10
+
+
+def winrate_rows(
+    rows: list[dict[str, Any]] | None,
+    *,
+    min_games: int = WINRATE_MIN_GAMES,
+    difficulty: str | None = ULTIMATE_DIFFICULTY,
+    mode: str | None = "MULTI",
+) -> list[dict[str, Any]]:
+    """Rank roles by ultimate-mode win rate.
+
+    森空岛只回最近 100 局明细，所以胜率是「该角色窗口内终极模拟的通关率」；
+    生涯胜率在 ``career`` 里，但那是所有模式混在一起、且没有逐局明细，不能用。
+
+    Args:
+        rows: ``garrison_rank`` shaped rows, each carrying ``games``.
+        min_games: 少于这个场次不参与排名，避免 1 局 100% 霸榜。
+        difficulty: 只统计这一档；默认终极模拟。
+        mode: 只统计这种模式；默认 ``MULTI``（联合模拟 / 多人）。旧缓存没有
+            该字段的局会被跳过，等分层刷新重采后自然补齐。
+
+    Returns:
+        每行附带 ``wins`` / ``total`` / ``rate``，按胜率、场次、胜场降序。
+    """
+    ranked: list[dict[str, Any]] = []
+    for row in rows or []:
+        # 完整生涯（多人）优先：森空岛只按模式拆分，不按难度。
+        career = row.get("career_multi") or []
+        if isinstance(career, list) and len(career) == 2 and int(career[0] or 0) > 0:
+            total = int(career[0])
+            wins = int(career[1])
+            if total < min_games:
+                continue
+            ranked.append({**row, "wins": wins, "total": total,
+                           "rate": _percent(wins, total), "scope": "career"})
+            continue
+
+        games = []
+        for game in row.get("games") or []:
+            tier = str(game.get("modeDifficulty") or "")
+            if difficulty and tier and tier != difficulty:
+                continue
+            if difficulty and not tier:
+                # 老缓存没有难度字段，无法确认是不是终极，先不算。
+                continue
+            if mode and str(game.get("modeType") or "") != mode:
+                continue
+            games.append(game)
+        total = len(games)
+        if total < min_games:
+            continue
+        wins = sum(1 for game in games if game.get("success") is True)
+        ranked.append(
+            {
+                **row,
+                "wins": wins,
+                "total": total,
+                "rate": _percent(wins, total),
+                "scope": "window",
+            }
+        )
+    ranked.sort(
+        key=lambda row: (row["rate"], row["total"], row["wins"]),
+        reverse=True,
+    )
+    return ranked
+
+
 def _percent(pass_count: int, total: int) -> float:
     """Return a rounded pass percentage for bars and labels."""
     return round(pass_count / total * 100, 1) if total else 0.0
@@ -830,6 +899,9 @@ def game_bond_rows(
                 "success": _safe_int(record.get("completeState")) == 1,
                 "start": format_ts(record.get("gameStartTs")),
                 "ts": _safe_int(record.get("gameStartTs")),
+                # 胜率榜要按「多人 / 单人」分开算，明细里必须带上模式与难度。
+                "modeType": str(record.get("modeType") or ""),
+                "modeDifficulty": str(record.get("modeDifficulty") or ""),
             }
         )
     return rows

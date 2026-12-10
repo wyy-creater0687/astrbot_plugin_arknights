@@ -1,3 +1,19 @@
+## 1.1.13 · 2026-12-10
+
+- 新增「胜率榜」指令（`胜率榜` / `ark胜率榜` / `卫戍胜率榜`，裸发也响应）：按**联合模拟
+  （多人）的完整生涯胜率**排名，不再受「最近 100 局」窗口限制。
+- 数据来源：采集时顺带调 `/api/ms/.../garrison/info` 的 `career`，把
+  `totalMultiBattleCnt` / `totalMultiBattleWinCnt` 存进 `garrison_rank.json` 每行的
+  `career_multi`；老缓存没有该字段时回退到窗口内「多人 + 终极」明细。
+- 榜上门槛：至少 10 局；同胜率按场次降序。当前 49 人上榜，榜首 73.1%（166/227）。
+- 口径说明：森空岛生涯只按**模式**（多人/单人）拆分，不按难度；「只算终极」只有
+  窗口内明细能算，两者不可兼得。榜单以完整生涯为准，副标题与页脚都写明这一点。
+- 采集成本：每个角色多 1 次请求（career），分层刷新单次最多 8 个角色，影响可接受。
+- 顺带：`game_bond_rows` 的单局明细补了 `modeType` / `modeDifficulty`，胜率榜才能按
+  模式过滤；旧缓存重采后自然补齐。
+- 验证：`pytest tests` **302 passed / 0 skipped / 0 failed**；
+  `integration_check` **124 PASS / 0 FAIL**（27/27 指令、55 个拦截器名）。
+
 ## 1.1.12 · 2026-12-10
 
 - 卫戍便签接入**生涯汇总**：新增 `SklandClient.get_garrison_career()`，读
