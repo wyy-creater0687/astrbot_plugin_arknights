@@ -525,6 +525,7 @@ def build_note_context(
     char_names: dict[str, str] | None,
     historical_best: int = 0,
     career: dict[str, Any] | None = None,
+    archive_max: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Build the Stronghold Protocol summary (卫戍便签) context.
 
@@ -659,7 +660,13 @@ def build_note_context(
         "difficulties": collect("modeDifficulty", difficulty_order, difficulty_label),
         "modes": collect("modeType", mode_order, mode_label),
         # 最近 100 局的盟约 / 策略偏好与总层走势：便签下半部分的三块内容。
-        "common_bonds": summarize_bonds(raw_records, maps),
+        # 常用盟约的最高层会并上本地归档的历史最好成绩（带 * 标注）。
+        "common_bonds": summarize_bonds(raw_records, maps, archive_max=archive_max),
+        "bond_hint": (
+            f"近 {total_display} 局 · 仅终极模拟 · 带 * 为历史最高"
+            if archive_max
+            else f"近 {total_display} 局 · 仅终极模拟"
+        ),
         "common_strategies": summarize_strategies(raw_records, maps),
         "recent_layers": recent_layer_series(raw_records, maps),
     }
@@ -702,12 +709,63 @@ def _bond_layers(record: dict[str, Any], maps: dict[str, Any]) -> list[dict[str,
     return rows
 
 
+def rank_total_label(row: dict[str, Any] | None) -> str:
+    """Label the game count of one ranking row.
+
+    森空岛明细只回最近 100 局，「100 场记录」会被误读成生涯只有 100 场。生涯汇总
+    里有联合模拟总场次（``career_multi[0]``），取到就显示完整数字，取不到才退回
+    窗口内的记录数。
+
+    Args:
+        row: One cached ranking row.
+
+    Returns:
+        Text such as ``联合模拟 199 局`` or ``100 场记录``.
+    """
+    data = row or {}
+    career = data.get("career_multi") or []
+    total = 0
+    if isinstance(career, (list, tuple)) and len(career) == 2:
+        total = _safe_int(career[0])
+    if total > 0:
+        return f"联合模拟 {total} 局"
+    return f"{_safe_int(data.get('records'))} 场记录"
+
+
+def archive_bond_maxima(
+    games: list[dict[str, Any]] | None,
+) -> dict[str, int]:
+    """Highest layer ever archived for each bond.
+
+    森空岛只回最近 100 局，便签的「常用盟约」如果只看窗口，打过的 900 层会随风
+    过去。本土归档（garrison_bond_archive.json）按 uid 存了每盟约最高的几局，
+    这里把它压成「盟约名 → 历史最高层」。
+
+    Args:
+        games: Archived games of one role (``bonds`` already shaped).
+
+    Returns:
+        Mapping of bond name to the highest layer ever seen for it.
+    """
+    best: dict[str, int] = {}
+    for game in games or []:
+        for bond in (game or {}).get("bonds") or []:
+            name = str(bond.get("name") or "")
+            if not name:
+                continue
+            layer = _safe_int(bond.get("layer"))
+            if layer > best.get(name, 0):
+                best[name] = layer
+    return best
+
+
 def summarize_bonds(
     records: list[dict[str, Any]] | None,
     maps: dict[str, Any],
     limit: int = 5,
     *,
     difficulty: str | None = ULTIMATE_DIFFICULTY,
+    archive_max: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     """Rank the bonds a player actually stacked, by games played.
 
@@ -716,9 +774,13 @@ def summarize_bonds(
         maps: Indexed resource tables from :func:`build_maps`.
         limit: How many bonds to keep.
         difficulty: Only count games of this tier; defaults to 终极模拟.
+        archive_max: Per-bond highest layer from the local archive. When a bond
+            beat its window maximum before, that historical value wins and the
+            row is marked ``lifetime=True``.
 
     Returns:
-        Rows with ``name``, ``icon``, ``games``, ``max_layer`` and ``share``.
+        Rows with ``name``, ``icon``, ``games``, ``max_layer``, ``share`` and
+        ``lifetime``.
     """
     stats: dict[str, dict[str, Any]] = {}
     for record in _only_difficulty(records, difficulty):
@@ -747,6 +809,12 @@ def summarize_bonds(
     top = max((item["games"] for item in ordered), default=0)
     for item in ordered:
         item["share"] = round(item["games"] / top * 100, 1) if top else 0.0
+        item["lifetime"] = False
+        if archive_max:
+            best = int(archive_max.get(item["name"]) or 0)
+            if best > int(item["max_layer"] or 0):
+                item["max_layer"] = best
+                item["lifetime"] = True
     return ordered
 
 
