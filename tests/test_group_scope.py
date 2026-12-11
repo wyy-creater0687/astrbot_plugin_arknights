@@ -1,6 +1,11 @@
 """群排名范围：在本群绑定过、或在本群发过言的成员都要算进来。"""
 
-from core.garrison import binding_group_keys, group_sender_keys
+from core.garrison import (
+    binding_group_keys,
+    group_sender_keys,
+    name_bridge_keys,
+    umo_group_id,
+)
 
 USERS = {
     "OPENID_A": {
@@ -14,6 +19,20 @@ USERS = {
     "OPENID_C": {"bindings": [{"uid": "3"}]},
     "QQ_D": {"umo": "default:GroupMessage:G10", "bindings": [{"uid": "4"}]},
 }
+
+
+# ── umo → 群号 ───────────────────────────────────────────────────────────
+
+
+def test_umo_group_id():
+    assert umo_group_id("default:GroupMessage:123") == "123"
+    assert umo_group_id("default_1906525149:GroupMessage:ABC") == "ABC"
+    assert umo_group_id("default:FriendMessage:123") == ""
+    assert umo_group_id("") == ""
+    assert umo_group_id("weird") == ""
+
+
+# ── 绑定会话归属 ─────────────────────────────────────────────────────────
 
 
 def test_binding_in_group_is_included():
@@ -43,6 +62,9 @@ def test_empty_group_id_returns_nothing():
     assert group_sender_keys([("s1", "default:GroupMessage:")], "") == set()
 
 
+# ── 发言人跨平台实例 ─────────────────────────────────────────────────────
+
+
 def test_senders_from_any_platform_instance():
     """同一个群换过平台实例也要都能查到。"""
     rows = [
@@ -57,3 +79,44 @@ def test_senders_from_any_platform_instance():
 
 def test_sender_rows_skip_empty_sender():
     assert group_sender_keys([("", "default:GroupMessage:G1")], "G1") == set()
+
+
+# ── 昵称桥 ───────────────────────────────────────────────────────────────
+
+
+def test_name_bridge_links_same_person():
+    """群里叫「小白」的 openid，和私聊绑定时的另一个 openid 是同一个人。"""
+    senders = [("OPENID_X", "小白")]
+    persons = [("小白", "778699792")]
+    uid_owner = {"778699792": "QQ_3417398160"}
+    assert name_bridge_keys(senders, persons, uid_owner, known=set()) == {
+        "QQ_3417398160"
+    }
+
+
+def test_name_bridge_skips_ambiguous_names():
+    """名册里同名多义就不猜。"""
+    senders = [("OPENID_X", "小白")]
+    persons = [("小白", "1"), ("小白", "2")]
+    uid_owner = {"1": "K1", "2": "K2"}
+    assert name_bridge_keys(senders, persons, uid_owner, known=set()) == set()
+
+
+def test_name_bridge_skips_already_known():
+    senders = [("OPENID_X", "小白")]
+    persons = [("小白", "778699792")]
+    uid_owner = {"778699792": "OPENID_X"}
+    assert name_bridge_keys(senders, persons, uid_owner, known={"OPENID_X"}) == set()
+
+
+def test_name_bridge_requires_a_binding():
+    senders = [("OPENID_X", "辰逸")]
+    persons = [("辰逸", "999")]
+    assert name_bridge_keys(senders, persons, {}, known=set()) == set()
+
+
+def test_name_bridge_ignores_unknown_nickname():
+    assert (
+        name_bridge_keys([("OPENID_X", "路人甲")], [("小白", "1")], {"1": "K1"}, set())
+        == set()
+    )
