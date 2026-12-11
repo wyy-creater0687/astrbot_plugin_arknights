@@ -1,3 +1,14 @@
+## 1.1.18 · 2026-12-11
+
+- 卫戍便签「常用盟约」卡片：只显示盟约名 + `N 场`，删掉「最高 xxx」一行。
+- 森空岛接口复查结论（供以后别再找）：
+  - `/api/ms/game/arknights/garrison/info` 的 `career` 字段只有
+    `top1/2/3ActivateBondId`、`top1/2/3BandUseCnt`、`bandBadges[].masterVictor`、
+    `specialTitles/normalTitles`、`totalMulti/SingleBattle*`，**没有**每盟约最高层。
+  - `/garrison/{statistics,detail,bond,record,career}`、
+    `/api/v1/game/garrison/guide/{statistics,bond,career}` 全部 404。
+  - 结论：逐局层数只能来自最近 100 局明细；想过 100 局只能靠本地归档推算。
+
 ## 1.1.17 · 2026-12-11
 
 - 按用户确认的备选方案，把 1.1.16 的显示口径整体撤回：
