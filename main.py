@@ -2124,9 +2124,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         return keys
 
 
-    async def _group_name_bridge_keys(
-        self, group_id: str, known: set[str]
-    ) -> set[str]:
+    async def _group_name_bridge_keys(self, group_id: str) -> set[str]:
         """Bridge a group member's nickname to the binding of the same person.
 
         群里只给 openid，同一个人私聊绑定时用的是另一个 openid，两者对不上就整行
@@ -2185,7 +2183,8 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
                 uid = str(binding.get("uid") or "")
                 if uid:
                     uid_owner.setdefault(uid, str(key))
-        return name_bridge_keys(senders, persons, uid_owner, known)
+        # 只有「发言者本人就已经绑定」才不需要桥；群昵称对应的另一个人要接回来。
+        return name_bridge_keys(senders, persons, uid_owner, set(users or {}))
 
     async def _binding_group_keys(self, group_id: str) -> set[str]:
         """Store keys whose bind session was this group.

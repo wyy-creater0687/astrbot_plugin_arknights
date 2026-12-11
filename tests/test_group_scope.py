@@ -103,6 +103,7 @@ def test_name_bridge_skips_ambiguous_names():
 
 
 def test_name_bridge_skips_already_known():
+    """发言者本人就在绑定库里，不需要再桥一次。"""
     senders = [("OPENID_X", "小白")]
     persons = [("小白", "778699792")]
     uid_owner = {"778699792": "OPENID_X"}
