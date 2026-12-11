@@ -146,7 +146,7 @@
           <div class="gr-rank">#{{ row.rank }}</div>
           <div>
             <div class="gr-name">{{ row.name }}</div>
-            <div class="gr-meta">uid {{ row.uid }} · {{ row.total_label or (row.records ~ ' 场记录') }}</div>
+            <div class="gr-meta">uid {{ row.uid }} · {{ row.records }} 场记录</div>
           </div>
           <div class="gr-trophy">{{ row.trophy }}</div>
         </div>
@@ -156,7 +156,7 @@
       {% endif %}
 
       <div class="gr-foot">
-        数据来源：森空岛卫戍协议接口 · 奖杯取历史最高，场次为生涯联合模拟总场次
+        数据来源：森空岛卫戍协议接口 · 取每个绑定角色历史记录中的最高奖杯
       </div>
     </div>
   </body>

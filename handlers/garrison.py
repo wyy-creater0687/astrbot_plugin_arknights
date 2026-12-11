@@ -30,8 +30,6 @@ from ..core.garrison import game_bond_rows
 from ..core.garrison import _game_stamp
 from ..core.garrison import _only_difficulty
 from ..core.garrison import ULTIMATE_DIFFICULTY
-from ..core.garrison import archive_bond_maxima
-from ..core.garrison import rank_total_label
 from ..core.garrison import merge_bond_archive
 from ..core.garrison import merge_rows_with_archive
 from ..core.garrison import is_own_command_name
@@ -692,7 +690,6 @@ class GarrisonMixin:
         uid = str((data.get("status") or {}).get("uid") or "")
         best_records = self._load_garrison_best()
         historical_best = best_records.get(uid, 0) if uid else 0
-        archived_games = (self._load_bond_archive().get(uid) or {}).get("games") or []
         note = build_garrison_note_context(
             resource,
             records,
@@ -700,7 +697,6 @@ class GarrisonMixin:
             self._gamedata.char_names,
             historical_best=historical_best,
             career=career,
-            archive_max=archive_bond_maxima(archived_games) or None,
         )
         if uid and note["best_level"] > historical_best:
             best_records[uid] = note["best_level"]
@@ -725,17 +721,10 @@ class GarrisonMixin:
             rows = rows[:limit]
         entries = []
         for index, row in enumerate(rows, 1):
-            # 榜单显示「完整场次」：森空岛明细只有最近 100 局，完整数字只有生涯
-            # 汇总里有（career_multi[0] = 联合模拟总场次）。取不到时退回窗口数。
-            career = row.get("career_multi") or []
-            total_games = int(career[0]) if len(career) == 2 else 0
-            total_label = rank_total_label(row)
             entries.append(
                 {
                     **row,
                     "rank": index,
-                    "total_games": total_games,
-                    "total_label": total_label,
                     "is_me": bool(caller_uid and row.get("uid") == caller_uid),
                 }
             )
