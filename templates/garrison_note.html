@@ -281,13 +281,6 @@
         font-size: 11px;
         color: var(--muted);
       }
-      .gn-bm {
-        margin-top: 2px;
-        font-size: 11px;
-        font-weight: 600;
-        color: var(--theme-2);
-      }
-
       .gn-strats {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -521,7 +514,6 @@
             </div>
             <div class="gn-bn">{{ row.name }}</div>
             <div class="gn-bg">{{ row.games }} 场</div>
-            <div class="gn-bm">最高 {{ row.max_layer }}</div>
           </div>
           {% endfor %}
         </div>
