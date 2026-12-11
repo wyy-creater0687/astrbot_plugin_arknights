@@ -76,6 +76,7 @@ from .core.garrison import (
     build_note_context as build_garrison_note_context,
     current_streak,
     group_sender_keys,
+    name_bridge_keys,
     game_bond_rows,
 )
 from .core.hypergryph import HypergryphClient, HypergryphError
@@ -2122,6 +2123,69 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
             logger.debug("[卫戍群排名] 读取会话发言人失败: %s", exc)
         return keys
 
+
+    async def _group_name_bridge_keys(
+        self, group_id: str, known: set[str]
+    ) -> set[str]:
+        """Bridge a group member's nickname to the binding of the same person.
+
+        群里只给 openid，同一个人私聊绑定时用的是另一个 openid，两者对不上就整行
+        缺失；名册（persons.db）里有「昵称 → 森空岛 uid」，用昵称精确匹配一次就
+        能把这类人接回来。同名多义、uid 对不上绑定的一律跳过。
+        """
+        if not group_id:
+            return set()
+        db = Path(get_astrbot_data_path()) / "data_v4.db"
+        roster = Path(get_astrbot_plugin_data_path()) / "suyou_bind" / "persons.db"
+        if not db.exists() or not roster.exists():
+            return set()
+        senders: list[tuple[str, str]] = []
+        try:
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            try:
+                senders = [
+                    (str(sid or ""), str(name or ""))
+                    for sid, name in con.execute(
+                        "select sender_id, sender_name from umo_senders"
+                        " where umo like ?",
+                        (f"%:{group_id}",),
+                    )
+                ]
+            finally:
+                con.close()
+        except sqlite3.Error as exc:
+            logger.debug("[卫戍群排名] 读取群昵称失败: %s", exc)
+            return set()
+        if not senders:
+            return set()
+        persons: list[tuple[str, str]] = []
+        try:
+            con = sqlite3.connect(f"file:{roster}?mode=ro", uri=True)
+            try:
+                persons = [
+                    (str(name or ""), str(uid or ""))
+                    for name, uid in con.execute(
+                        "select name, skland_uid from persons"
+                        " where skland_uid is not null and skland_uid != ''"
+                    )
+                ]
+            finally:
+                con.close()
+        except sqlite3.Error as exc:
+            logger.debug("[卫戍群排名] 读取名册昵称失败: %s", exc)
+            return set()
+        try:
+            users = await self.store.all_users()
+        except Exception as exc:  # noqa: BLE001 - scope is best effort
+            logger.debug("[卫戍群排名] 读取绑定库失败: %s", exc)
+            return set()
+        uid_owner: dict[str, str] = {}
+        for key, user in (users or {}).items():
+            for binding in user.get("bindings") or []:
+                uid = str(binding.get("uid") or "")
+                if uid:
+                    uid_owner.setdefault(uid, str(key))
+        return name_bridge_keys(senders, persons, uid_owner, known)
 
     async def _binding_group_keys(self, group_id: str) -> set[str]:
         """Store keys whose bind session was this group.

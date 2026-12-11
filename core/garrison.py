@@ -1045,6 +1045,46 @@ def umo_group_id(umo: str) -> str:
     return ""
 
 
+def name_bridge_keys(
+    senders: list[tuple[str, str]],
+    persons: list[tuple[str, str]],
+    uid_owner: dict[str, str],
+    known: set[str],
+) -> set[str]:
+    """Bridge a group member to the binding of the same person, by nickname.
+
+    企业机器人在群里只给 openid，同一个人在私聊里绑定用的是另一个 openid，两者
+    对不上就会整行缺失。名册里有「昵称 → 森空岛 uid」，用昵称做一次精确匹配就
+    能把这类人接回来。宁可少收也不错收：昵称在名册里重复、uid 没有对应绑定、
+    或者这个人本来就已经被直接识别出来，一律跳过。
+
+    Args:
+        senders: ``(sender_id, sender_name)`` pairs seen in this group.
+        persons: ``(nickname, skland_uid)`` pairs from the roster.
+        uid_owner: Mapping of skland uid to the store key that bound it.
+        known: Keys already identified by direct evidence.
+
+    Returns:
+        Additional store keys to include in the group scope.
+    """
+    by_name: dict[str, list[str]] = {}
+    for name, uid in persons or []:
+        if name and uid:
+            by_name.setdefault(str(name), []).append(str(uid))
+    extra: set[str] = set()
+    for sender, name in senders or []:
+        sender = str(sender or "")
+        if not sender or sender in known:
+            continue
+        uids = by_name.get(str(name or ""))
+        if not uids or len(uids) != 1:
+            continue
+        owner = str(uid_owner.get(uids[0]) or "")
+        if owner and owner != sender:
+            extra.add(owner)
+    return extra
+
+
 def binding_group_keys(users: dict[str, Any], group_id: str) -> set[str]:
     """Return store keys whose binding session belongs to this group.
 
