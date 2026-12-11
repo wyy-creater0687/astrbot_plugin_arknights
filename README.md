@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.18-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.19-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -416,6 +416,12 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.19 (2026-12-11)
+
+- 🎨 卫戍便签「常用盟约」恢复「最高 xxx」一行，口径是：**近 100 局内的最高**；如果该盟约历史上（归档）打得更高，用归档值并加 `*`
+- 💬 提示文字写明：`近 N 局 · 仅终极模拟 · * 为超过 100 局的历史最高`
+- 🗂 恢复 `archive_bond_maxima()` 与 `summarize_bonds(archive_max=...)`，配套测试
 
 ### 1.1.18 (2026-12-11)
 

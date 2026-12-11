@@ -525,6 +525,7 @@ def build_note_context(
     char_names: dict[str, str] | None,
     historical_best: int = 0,
     career: dict[str, Any] | None = None,
+    archive_max: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """Build the Stronghold Protocol summary (卫戍便签) context.
 
@@ -659,7 +660,13 @@ def build_note_context(
         "difficulties": collect("modeDifficulty", difficulty_order, difficulty_label),
         "modes": collect("modeType", mode_order, mode_label),
         # 最近 100 局的盟约 / 策略偏好与总层走势：便签下半部分的三块内容。
-        "common_bonds": summarize_bonds(raw_records, maps),
+        # 超过 100 局的最高层只在本地归档里，命中时卡片上打 *。
+        "common_bonds": summarize_bonds(raw_records, maps, archive_max=archive_max),
+        "bond_hint": (
+            f"近 {total_display} 局 · 仅终极模拟 · * 为超过 100 局的历史最高"
+            if archive_max
+            else f"近 {total_display} 局 · 仅终极模拟"
+        ),
         "common_strategies": summarize_strategies(raw_records, maps),
         "recent_layers": recent_layer_series(raw_records, maps),
     }
@@ -702,12 +709,39 @@ def _bond_layers(record: dict[str, Any], maps: dict[str, Any]) -> list[dict[str,
     return rows
 
 
+def archive_bond_maxima(
+    games: list[dict[str, Any]] | None,
+) -> dict[str, int]:
+    """Highest layer ever archived for each bond.
+
+    森空岛逐局明细只回最近 100 局，超过窗口的最高层只在本地归档里。这里把归档
+    压成「盟约名 → 历史最高层」，供便签判断哪一项要打 * 。
+
+    Args:
+        games: Archived games of one role (``bonds`` already shaped).
+
+    Returns:
+        Mapping of bond name to the highest layer ever seen for it.
+    """
+    best: dict[str, int] = {}
+    for game in games or []:
+        for bond in (game or {}).get("bonds") or []:
+            name = str(bond.get("name") or "")
+            if not name:
+                continue
+            layer = _safe_int(bond.get("layer"))
+            if layer > best.get(name, 0):
+                best[name] = layer
+    return best
+
+
 def summarize_bonds(
     records: list[dict[str, Any]] | None,
     maps: dict[str, Any],
     limit: int = 5,
     *,
     difficulty: str | None = ULTIMATE_DIFFICULTY,
+    archive_max: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     """Rank the bonds a player actually stacked, by games played.
 
@@ -716,9 +750,13 @@ def summarize_bonds(
         maps: Indexed resource tables from :func:`build_maps`.
         limit: How many bonds to keep.
         difficulty: Only count games of this tier; defaults to 终极模拟.
+        archive_max: Per-bond highest layer from the local archive. When it beats
+            the 100-game window the historical value wins and the row is marked
+            ``lifetime=True`` so the card can add a footnote marker.
 
     Returns:
-        Rows with ``name``, ``icon``, ``games``, ``max_layer`` and ``share``.
+        Rows with ``name``, ``icon``, ``games``, ``max_layer``, ``share`` and
+        ``lifetime``.
     """
     stats: dict[str, dict[str, Any]] = {}
     for record in _only_difficulty(records, difficulty):
@@ -747,6 +785,12 @@ def summarize_bonds(
     top = max((item["games"] for item in ordered), default=0)
     for item in ordered:
         item["share"] = round(item["games"] / top * 100, 1) if top else 0.0
+        item["lifetime"] = False
+        if archive_max:
+            best = int(archive_max.get(item["name"]) or 0)
+            if best > int(item["max_layer"] or 0):
+                item["max_layer"] = best
+                item["lifetime"] = True
     return ordered
 
 
