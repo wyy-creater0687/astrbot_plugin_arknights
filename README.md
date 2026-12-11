@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.14-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.15-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -416,6 +416,13 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.15 (2026-12-11)
+
+- 🐛 **群排名把「在本群绑定过」的成员都收进来**：以前只认群成员接口、名册和本会话的发言人表，企业机器人拿不到成员列表，绑完一直没发言的人就整行缺失
+- ✨ 新增归属证据：绑定时的会话属于本群（`umo` 以 `:<群号>` 结尾）即算本群成员
+- ✨ 发言人表改为按群号跨平台实例检索，同一个群换过平台（NapCat / 官方机器人）也能找回老发言
+- ✅ 新增 `tests/test_group_scope.py` 覆盖群号整段匹配、空群号、跨平台发言
 
 ### 1.1.14 (2026-12-10)
 

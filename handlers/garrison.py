@@ -945,10 +945,12 @@ class GarrisonMixin:
             | roster_qqs
             | roster_openids
             | self._session_sender_keys(event)
+            | self._group_sender_keys(group_id)
+            | await self._binding_group_keys(group_id)
         )
         if not owner_keys:
             yield event.plain_result(
-                "没拿到本群成员信息（群成员接口与名册都没有记录），暂时算不了群排名。"
+                "没拿到本群成员信息（群成员接口、名册、绑定记录都没有），暂时算不了群排名。"
             )
             return
         # 分层刷新：热号 20 分钟、温号 3 小时、冷号 24 小时，单次最多重采
