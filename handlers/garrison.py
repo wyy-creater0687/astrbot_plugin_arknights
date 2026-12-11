@@ -948,7 +948,7 @@ class GarrisonMixin:
             | self._group_sender_keys(group_id)
             | await self._binding_group_keys(group_id)
         )
-        owner_keys |= await self._group_name_bridge_keys(group_id, owner_keys)
+        owner_keys |= await self._group_name_bridge_keys(group_id)
         if not owner_keys:
             yield event.plain_result(
                 "没拿到本群成员信息（群成员接口、名册、绑定记录都没有），暂时算不了群排名。"

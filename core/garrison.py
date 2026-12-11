@@ -1062,7 +1062,8 @@ def name_bridge_keys(
         senders: ``(sender_id, sender_name)`` pairs seen in this group.
         persons: ``(nickname, skland_uid)`` pairs from the roster.
         uid_owner: Mapping of skland uid to the store key that bound it.
-        known: Keys already identified by direct evidence.
+        known: Store keys that are already bound; a sender in this set needs
+            no bridge, because their own row is already in scope.
 
     Returns:
         Additional store keys to include in the group scope.
