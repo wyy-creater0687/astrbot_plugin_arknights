@@ -1022,6 +1022,67 @@ def drop_unbound_rows(
         {uid: row for uid, row in stale.items() if uid in live},
     )
 
+# ── 群排名范围 ────────────────────────────────────────────────────────────
+# 「群里绑定过的都要上榜」：绑定时所在的会话是最可靠的归属证据。企业机器人
+# 拿不到群成员列表，绑完一直不发言的人也不在发言人表里，只靠发言记录会漏。
+
+
+def umo_group_id(umo: str) -> str:
+    """Return the group id of a group session, or ``""`` for anything else.
+
+    群号必须整段相等，且会话类型必须是 ``GroupMessage``：只做字符串后缀比较
+    会把「私聊 userid 恰好等于群号」的情况也算成本群成员。
+
+    Args:
+        umo: Unified message origin such as ``platform:GroupMessage:123``.
+
+    Returns:
+        The group id, or an empty string when this is not a group session.
+    """
+    parts = str(umo or "").split(":")
+    if len(parts) >= 3 and parts[1] == "GroupMessage":
+        return parts[2]
+    return ""
+
+
+def binding_group_keys(users: dict[str, Any], group_id: str) -> set[str]:
+    """Return store keys whose binding session belongs to this group.
+
+    Args:
+        users: Store mapping of owner key to user record.
+        group_id: Group id of the current chat.
+
+    Returns:
+        Owner keys whose recorded bind session is in that group.
+    """
+    if not group_id:
+        return set()
+    return {
+        str(key)
+        for key, user in (users or {}).items()
+        if umo_group_id(str((user or {}).get("umo") or "")) == group_id
+    }
+
+
+def group_sender_keys(rows: list[tuple[str, str]], group_id: str) -> set[str]:
+    """Return every sender id seen in this group, across platform instances.
+
+    Args:
+        rows: ``(sender_id, umo)`` pairs from AstrBot's sender table.
+        group_id: Group id of the current chat.
+
+    Returns:
+        Sender ids whose session belongs to the group.
+    """
+    if not group_id:
+        return set()
+    return {
+        str(sender)
+        for sender, umo in (rows or [])
+        if sender and umo_group_id(str(umo)) == group_id
+    }
+
+
 # 分层新鲜度：按「这个人上一把多久之前」决定多久重采一次。
 # 实测 54 个角色里 24 小时内打过球的只有一半，其余一天以上不动，
 # 全量重采等于每隔几分钟把没变化的人再问一遍。

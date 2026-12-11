@@ -72,8 +72,10 @@ from .core.garrison import (
     GarrisonError,
     build_context,
     build_maps,
+    binding_group_keys,
     build_note_context as build_garrison_note_context,
     current_streak,
+    group_sender_keys,
     game_bond_rows,
 )
 from .core.hypergryph import HypergryphClient, HypergryphError
@@ -2120,6 +2122,49 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
             logger.debug("[卫戍群排名] 读取会话发言人失败: %s", exc)
         return keys
 
+
+    async def _binding_group_keys(self, group_id: str) -> set[str]:
+        """Store keys whose bind session was this group.
+
+        企业机器人（qq_official）拿不到群成员列表，而绑完就再没发过言的人也不在
+        ``umo_senders`` 里；此时「绑定发生在哪个群」是唯一还可信的归属证据。
+        """
+        if not group_id:
+            return set()
+        try:
+            users = await self.store.all_users()
+        except Exception as exc:  # noqa: BLE001 - scope is best effort
+            logger.debug("[卫戍群排名] 读取绑定库失败: %s", exc)
+            return set()
+        return binding_group_keys(users, group_id)
+
+    def _group_sender_keys(self, group_id: str) -> set[str]:
+        """Every sender ever seen in this group, any platform instance.
+
+        ``_session_sender_keys`` 只查当前 umo；同一个群换了平台实例（NapCat 与
+        官方机器人并存）就查不到更早的发言，这里按群号把所有 umo 都收进来。
+        """
+        if not group_id:
+            return set()
+        db = Path(get_astrbot_data_path()) / "data_v4.db"
+        if not db.exists():
+            return set()
+        rows: list[tuple[str, str]] = []
+        try:
+            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            try:
+                rows = list(
+                    con.execute(
+                        "select sender_id, umo from umo_senders where umo like ?",
+                        (f"%:{group_id}",),
+                    )
+                )
+            finally:
+                con.close()
+        except sqlite3.Error as exc:
+            logger.debug("[卫戍群排名] 读取群发言人失败: %s", exc)
+            return set()
+        return group_sender_keys(rows, group_id)
 
     def _owner_qq_lookup(self) -> dict[str, str]:
         """Map openid -> QQ number from the Sūyóu roster, when present.
