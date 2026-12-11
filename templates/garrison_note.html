@@ -511,7 +511,7 @@
       </section>
 
       <section class="gn-section">
-        <h2>常用盟约 <span class="gn-hint">近 {{ note.total_display }} 局 · 仅终极模拟</span></h2>
+        <h2>常用盟约 <span class="gn-hint">{{ note.bond_hint or ('近 ' ~ note.total_display ~ ' 局 · 仅终极模拟') }}</span></h2>
         {% if note.common_bonds %}
         <div class="gn-bonds">
           {% for row in note.common_bonds %}
@@ -521,7 +521,7 @@
             </div>
             <div class="gn-bn">{{ row.name }}</div>
             <div class="gn-bg">{{ row.games }} 场</div>
-            <div class="gn-bm">最高 {{ row.max_layer }}</div>
+            <div class="gn-bm">最高 {{ row.max_layer }}{% if row.lifetime %} *{% endif %}</div>
           </div>
           {% endfor %}
         </div>

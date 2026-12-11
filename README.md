@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.15-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.16-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -416,6 +416,12 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.16 (2026-12-11)
+
+- 🐛 **排行榜不再显示「100 场记录」**：森空岛明细只回最近 100 局，那行数字被误读成生涯只有 100 场。总榜/群榜现在显示**生涯联合模拟总场次**（`career_multi[0]`），取不到时才退回窗口数
+- 🐛 **卫戍便签的 5 个常用盟约改用历史最高层**：最高值 = max(近 100 局, 本地归档)，用归档补回的历史成绩带 `*` 标注；归档还没有的盟约仍按窗口显示，数量（场次）保持窗口口径
+- 🗂 新增 `archive_bond_maxima()` 与 `rank_total_label()` 两个纯函数，配套测试
 
 ### 1.1.15 (2026-12-11)
 
