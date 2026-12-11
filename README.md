@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.16-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.17-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -416,6 +416,12 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.17 (2026-12-11)
+
+- ↩️ **撤回 1.1.16 的显示口径**：按你确认的方案，常用盟约的「最高」和「场数」都回到**近 100 局**；排行榜的场次也回到 `N 场记录`（窗口内），不再显示生涯联合模拟总数
+- 数据侧没有退化：生涯汇总仍在缓存里（胜率榜继续用），盟约归档也保留，随时可以再切回来
+- 删掉 `archive_bond_maxima()` / `rank_total_label()` 与对应测试，避免留死代码
 
 ### 1.1.16 (2026-12-11)
 
