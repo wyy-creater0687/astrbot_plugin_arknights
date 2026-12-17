@@ -1,3 +1,13 @@
+## 1.1.15 · 2026-12-17
+
+- 新增 `/ark区` 指令（别名 `ark锁区`、`ark赛博锁区`）：发送 `assets/qu/` 下两张赛博锁区动图。
+- 帮助与提示统一加 `/` 前缀：
+  - `HELP_TEXT` / `HELP_SECTIONS` 所有指令写作 `/ark绑定`、`/ark便签` 等，尾部提示改为
+    「群聊发送指令请以 `/` 开头，例如 `/ark便签`」；
+  - `NO_BINDING_TEXT`、`WELCOME_TEXT` 及 `main.py` / `handlers/*` 里的引导文案同步。
+- 人格设定（personas.default）：新增「终端指令一律以 `/` 开头」规则，回复示例命令带 `/`。
+- `ark_lore` 的 `terminal-commands` 条目重写为带 `/` 的完整指令表。
+
 ## 1.1.14 · 2026-12-11
 
 **胜率榜（门槛制）**

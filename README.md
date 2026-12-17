@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.14-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.15-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -416,6 +416,13 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.15 (2026-12-17)
+
+- ✨ **新增 `/ark区`**：一次发送两张「赛博锁区」表情包（原版 500×500 动图，来自表情包小偷入库文件）
+- ✍️ **所有帮助与提示里的指令统一加上 `/` 前缀**：`/ark帮助` 文字版与卡片、错误提示、引导文案全部从 `ark绑定` 改成 `/ark绑定` 这种写法，并写明「群聊发送指令请以 `/` 开头」
+- 🧠 **人格设定同步**：终端指令一律以 `/` 开头，回复里给用户示例时命令原样带 `/`
+- 📚 `ark_lore` 的「罗德岛终端指令」条目同步补上 `/` 与 `/ark区`、`/连胜榜`、`/胜率榜`、`/ark帮助`
 
 ### 1.1.14 (2026-12-11)
 

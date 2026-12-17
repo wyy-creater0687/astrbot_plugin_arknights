@@ -153,7 +153,7 @@ class BindMixin:
             event.stop_event()
             yield event.plain_result(
                 "为了保护账号隐私，群聊里不发送绑定二维码。\n"
-                "请先添加机器人为好友，然后在私聊发送 `ark绑定` 完成绑定。"
+                "请先添加机器人为好友，然后在私聊发送 `/ark绑定` 完成绑定。"
             )
             return
         user_key = await self._user_key(event)
@@ -281,7 +281,7 @@ class BindMixin:
                 result = await self._complete_binding(user_key, token, umo)
                 await self._notify(umo, result or "扫码绑定成功。")
                 return
-            await self._notify(umo, "二维码已过期，请重新发送 `ark绑定`。")
+            await self._notify(umo, "二维码已过期，请重新发送 `/ark绑定`。")
         finally:
             await self._recall(event, message_id)
 
@@ -301,7 +301,7 @@ class BindMixin:
                 f"{index}. {binding.get('nick_name') or '未知'} · "
                 f"{binding.get('channel_name') or '未知服'} · uid ...{uid[-4:]}{mark}"
             )
-        lines.append("使用 `ark切换绑定 <序号>` 或 `ark删除绑定 <序号>` 管理。")
+        lines.append("使用 `/ark切换绑定 <序号>` 或 `/ark删除绑定 <序号>` 管理。")
         yield event.plain_result("\n".join(lines))
 
     @filter.command("ark切换绑定")
@@ -316,7 +316,7 @@ class BindMixin:
         index = self._parse_index(args[0] if args else "")
         if index is None or not 0 <= index < len(user["bindings"]):
             yield event.plain_result(
-                f"序号无效。请使用 `ark绑定列表` 查看序号（1-{len(user['bindings'])}）。"
+                f"序号无效。请使用 `/ark绑定列表` 查看序号（1-{len(user['bindings'])}）。"
             )
             return
         target = user["bindings"][index]
@@ -335,7 +335,7 @@ class BindMixin:
         index = self._parse_index(args[0] if args else "")
         if index is None or not 0 <= index < len(user["bindings"]):
             yield event.plain_result(
-                f"序号无效。请使用 `ark绑定列表` 查看序号（1-{len(user['bindings'])}）。"
+                f"序号无效。请使用 `/ark绑定列表` 查看序号（1-{len(user['bindings'])}）。"
             )
             return
         target = user["bindings"][index]

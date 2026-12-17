@@ -165,7 +165,7 @@ class AnnounceMixin:
         where = "本群" if not event.is_private_chat() else "私聊"
         yield event.plain_result(
             f"已订阅官方公告，每 {minutes} 分钟检查一次，有新公告会推送到{where}。\n"
-            "发送 `ark取消订阅公告` 可关闭。"
+            "发送 `/ark取消订阅公告` 可关闭。"
         )
 
     @filter.command("ark取消订阅公告")
@@ -225,7 +225,7 @@ class AnnounceMixin:
 
         # Announcements are mostly artwork, so a title-only push buries the
         # actual content. The first few are delivered as rendered cards (the
-        # same card `ark公告 <编号>` returns) and the rest stay a text list.
+        # same card `/ark公告 <编号>` returns) and the rest stay a text list.
         card_limit = max(0, int(self.config.get("announce_push_cards", 3) or 0))
         cards: list[tuple[dict[str, Any], Path | None, bool]] = []
         for item in fresh[:card_limit]:
@@ -262,7 +262,7 @@ class AnnounceMixin:
         )
         rest = len(fresh) - len(cards)
         if rest > 0:
-            text += f"\n\n……另有 {rest} 条，发送 `ark公告` 查看全部"
+            text += f"\n\n……另有 {rest} 条，发送 `/ark公告` 查看全部"
 
         for sub in subs:
             umo = str(sub.get("umo") or "")
@@ -296,7 +296,7 @@ class AnnounceMixin:
                     header += f"\n原文：{link}"
                 await self._notify(umo, header, image)
             if rest > 0:
-                await self._notify(umo, f"……另有 {rest} 条，发送 `ark公告` 查看全部")
+                await self._notify(umo, f"……另有 {rest} 条，发送 `/ark公告` 查看全部")
         logger.info(
             "[公告轮询] 推送了 %d 条新公告（附带 %d 张卡片）", len(fresh), len(cards)
         )

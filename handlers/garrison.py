@@ -624,7 +624,7 @@ class GarrisonMixin:
         )
     )
     async def show_garrison_tight(self, event: AstrMessageEvent):
-        """Allow ``ark卫戍战绩20`` without a space before the count."""
+        """Allow ``/ark卫戍战绩20`` without a space before the count."""
         raw = event.get_message_str() if hasattr(event, "get_message_str") else ""
         match = re.match(
             r"^[/!！.。,，、]?\s*(?:~|～)?\s*"
@@ -938,7 +938,7 @@ class GarrisonMixin:
         group_id = str(event.get_group_id() or "")
         if not group_id:
             yield event.plain_result(
-                "卫戍群排名只能在群聊里用。想看全量排行用 `ark卫戍总排名`。"
+                "卫戍群排名只能在群聊里用。想看全量排行用 `/ark卫戍总排名`。"
             )
             return
         qq_ids = await self._group_member_qq_ids(event, group_id)
@@ -1072,7 +1072,7 @@ class GarrisonMixin:
             yield event.plain_result(
                 f"没有查到「{bond}」的叠层记录。\n"
                 f"当前出现过的盟约：{hint}\n"
-                "先发一次 `ark卫戍总排名` 刷新数据，再试这个榜。"
+                "先发一次 `/ark卫戍总排名` 刷新数据，再试这个榜。"
             )
             return
         picked.sort(

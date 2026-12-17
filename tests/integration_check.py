@@ -126,6 +126,7 @@ PLUGIN_DIR = Path(__file__).resolve().parents[1]
 EXPECTED_COMMANDS = {
     "ark帮助",
     "ark插件仓库",
+    "ark区",
     "连胜榜",
     "胜率榜",
     "ark绑定",
