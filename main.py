@@ -180,7 +180,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
             )
 
             PUBLIC_COMMANDS.setdefault(PLUGIN_NAME, set()).update(
-                {"arkmaa", "ark海嗣", "ark插件仓库", "连胜榜", "胜率榜"}
+                {"arkmaa", "ark海嗣", "ark区", "ark插件仓库", "连胜榜", "胜率榜"}
             )
         except ImportError:
             pass  # The optional deployment policy is not part of upstream AstrBot.
@@ -667,7 +667,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         if not operator.strip():
             return await self._dps_notice(
                 "缺少干员名",
-                "用法：arkdps <干员> [技能序号或技能名片段]",
+                "用法：/arkdps <干员> [技能序号或技能名片段]",
                 hint="例：arkdps 新约能天使 3",
             )
         try:
@@ -898,7 +898,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         yield event.plain_result(
             WELCOME_TEXT
             if not resolved
-            else "欢迎回来。每天发送 `ark签到` 即可签到，发送 `ark订阅签到` 可开启群内签到通知。"
+            else "欢迎回来。每天发送 `/ark签到` 即可签到，发送 `/ark订阅签到` 可开启群内签到通知。"
         )
         if not resolved:
             async for result in self.bind_by_qr(event):
@@ -958,6 +958,23 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
             yield event.plain_result("海嗣动图素材暂时不可用。")
             return
         yield event.image_result(str(random.choice(files)))
+
+    @filter.command("ark区", alias={"ark锁区", "ark赛博锁区"})
+    async def lock_zone_meme(self, event: AstrMessageEvent):
+        """Send the two bundled 赛博锁区 stickers."""
+        folder = Path(__file__).parent / "assets" / "qu"
+        # 静态图与动图都收：把 QQ 里的原表情（gif / png / webp）丢进这个目录即可。
+        files = sorted(
+            path
+            for path in folder.iterdir()
+            if path.is_file() and path.suffix.lower() in {".png", ".gif", ".webp", ".apng"}
+        )
+        if not files:
+            yield event.plain_result("锁区表情包暂时不可用。")
+            return
+        yield event.chain_result(
+            [Image.fromFileSystem(str(path)) for path in files]
+        )
 
     @filter.command("ark插件仓库")
     async def repo_link(self, event: AstrMessageEvent):
@@ -1166,12 +1183,12 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         if any(marker in text for marker in AUTH_ERROR_MARKERS):
             # Skland can return auth-like text for transient risk control or
             # rate limiting. Never delete the binding automatically; the user
-            # can re-run `ark绑定` if the credential is really dead.
+            # can re-run `/ark绑定` if the credential is really dead.
             logger.warning("Credential rejected (%s); keeping binding", text[:200])
             return (
                 "森空岛拒绝了这次请求（可能是临时风控/限流）。"
                 "绑定不会被自动清除，请稍后重试；"
-                "如果一直失败，再发送 `ark绑定` 重新扫码。"
+                "如果一直失败，再发送 `/ark绑定` 重新扫码。"
             )
         if any(marker.lower() in text.lower() for marker in RATE_LIMIT_MARKERS):
             # 网关限流：退避重试已经在客户端做过一次，到这里说明还没缓过来。
@@ -1380,7 +1397,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         where = "本群" if not event.is_private_chat() else "私聊"
         yield event.plain_result(
             f"已开启理智回满提醒，每 {minutes} 分钟检查一次，回满后会推送到{where}。\n"
-            "发送 `ark取消订阅理智` 可关闭。"
+            "发送 `/ark取消订阅理智` 可关闭。"
         )
 
     @filter.command("ark取消订阅理智")
@@ -1765,9 +1782,9 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         args = self._args(event)
         if not args:
             yield event.plain_result(
-                "用法：ark干员 <干员名>\n"
-                "例如：ark干员 阿米娅\n"
-                "发送 `ark干员列表` 可查看已持有的干员。"
+                "用法：/ark干员 <干员名>\n"
+                "例如：/ark干员 阿米娅\n"
+                "发送 `/ark干员列表` 可查看已持有的干员。"
             )
             return
         name = " ".join(args).strip()
@@ -1786,7 +1803,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         )
         if operator is None:
             yield event.plain_result(
-                f"未找到干员「{name}」。发送 `ark干员列表` 可查看已持有的干员。"
+                f"未找到干员「{name}」。发送 `/ark干员列表` 可查看已持有的干员。"
             )
             return
         context = build_operator_context(operator, data.get("equipmentInfoMap") or {})
@@ -2473,7 +2490,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
     # 群聊里指令必须带唤醒前缀（本部署为 ~）。用户漏写时 AstrBot 不会唤醒
     # 事件，CommandFilter 因 is_at_or_wake_command 为假而全部跳过，于是消息
     # 落到主管道被 LLM 答成"我没有这个功能"。这里在最后拦一刀，按正常指令
-    # 参数解析后直接执行；例如 `ark绑定` 会直接发登录二维码。
+    # 参数解析后直接执行；例如 `/ark绑定` 会直接发登录二维码。
     #
     # 命令名不手写：扫描本模块已注册的 CommandFilter（含 alias），避免以后
     # 新增指令后清单漂移。因此本处理器必须是类的最后一个方法。
