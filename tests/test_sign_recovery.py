@@ -89,6 +89,9 @@ def test_recovery_persists_results_and_retries_only_failed_delivery(tmp_path):
             self.sent = []
             self.fail = True
 
+        async def _miyoushe_lines_by_user(self):
+            return {}
+
         async def users(self):
             return {"owner": {"bindings": [{"nick_name": "Doctor"}]}}
 

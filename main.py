@@ -247,6 +247,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         logger.info("[dispatch] 已挂回 %d 个拆分处理器", ADOPTED_HANDLERS)
         # 排名缓存分层刷新：每 5 分钟后台补几行，指令本身就不再等全量采集。
         self._rank_topup_task = asyncio.create_task(self._garrison_rank_topup())
+        self._mys_notice_task = asyncio.create_task(self._notify_mys_compat())
         # Prewarming every bound account is expensive on a 2C2G VPS: it walks
         # all bindings and requests every avatar at once.  Load avatars on demand
         # unless the operator explicitly opts in.
@@ -785,6 +786,40 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         tokens = (event.message_str or "").strip().split()
         return tokens[1:] if len(tokens) > 1 else []
 
+
+    async def _notify_mys_compat(self) -> None:
+        """启动后给已订阅签到的群发一次「米游社签到已兼容」提示。"""
+        flag = Path(get_astrbot_plugin_data_path()) / PLUGIN_NAME / "mys_compat_notice.json"
+        try:
+            if flag.exists():
+                return
+            await asyncio.sleep(20)  # 等各适配器连接稳定
+            try:
+                groups = await self.store.list_sign_groups()
+            except Exception:  # noqa: BLE001
+                groups = []
+            umos = [str(g.get("umo") or "") for g in groups if g.get("umo")]
+            if not umos:
+                return
+            text = (
+                "📣 群签到推送已开启\n"
+                "私聊机器人发 /mys绑定 扫码登录米游社（会出二维码），之后每天 0 点左右自动签到\n"
+                "已兼容米游社签到"
+            )
+            sent = 0
+            for umo in umos:
+                if await self._notify(umo, text):
+                    sent += 1
+                await asyncio.sleep(1.5)
+            logger.info("[mys] 兼容提示已发送 %d/%d 个群", sent, len(umos))
+            if sent:
+                flag.parent.mkdir(parents=True, exist_ok=True)
+                flag.write_text(
+                    json.dumps({"sent": sent, "targets": umos, "at": datetime.now().isoformat()}, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+        except Exception:  # noqa: BLE001 - 通知失败不影响主流程
+            logger.warning("[mys] 兼容提示发送失败", exc_info=True)
 
     async def _notify(
         self,
@@ -1534,6 +1569,98 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         if (now.hour, now.minute) >= (hour, minute):
             await self._auto_sign_job()
 
+    async def _miyoushe_lines_by_user(self) -> dict[str, list[str]]:
+        """给每个绑定了米游社 Cookie 的会话签一遍，返回 {umo: 结果行}。
+
+        米游社插件里每位用户私聊 /mys绑定 <Cookie> 后各存一份；这里通过
+        star_registry 拿它的实例，调 do_sign_all_bound()。没装、没人绑定或
+        执行失败时返回空字典，不影响森空岛签到本身。
+        """
+        try:
+            stars = self.context.get_all_stars()
+        except Exception:  # noqa: BLE001
+            return {}
+        inst = None
+        for meta in stars or []:
+            if getattr(meta, "name", "") == "astrbot_plugin_miyoushe_sign":
+                inst = getattr(meta, "star_cls", None)
+                break
+        if inst is None:
+            return {}
+        try:
+            mapping = await inst.do_sign_all_bound()
+        except Exception:  # noqa: BLE001
+            logger.warning("[AutoSign] 米游社签到合并失败", exc_info=True)
+            return {}
+        if not isinstance(mapping, dict):
+            return {}
+        try:
+            bindings = inst._load_users()
+        except Exception:  # noqa: BLE001
+            bindings = {}
+        out: dict[str, list[str]] = {}
+        for umo, lines in mapping.items():
+            cookie = str(((bindings or {}).get(umo) or {}).get("cookie") or "")
+            nick = await asyncio.to_thread(self._miyoushe_nickname, cookie) if cookie else ""
+            plain: list[str] = []
+            for line in lines or []:
+                text = self._plain_sign_line(str(line))
+                if not text.strip():
+                    continue
+                if text.startswith("【米游社每日签到】"):
+                    plain.append(f"【米游社】{nick}" if nick else "【米游社】")
+                elif text.startswith(("──", "【")):
+                    plain.append(text)
+                else:
+                    plain.append(f"{nick}：{text}" if nick else text)
+            out[str(umo)] = plain
+        return out
+
+    @staticmethod
+    def _miyoushe_nickname(cookie: str) -> str:
+        """从 Cookie 里的 stuid 查米游社昵称，失败返回空串。"""
+        try:
+            import urllib.request
+
+            parts = dict(
+                piece.strip().split("=", 1)
+                for piece in str(cookie or "").split(";")
+                if "=" in piece
+            )
+            uid = parts.get("stuid") or parts.get("ltuid") or ""
+            if not uid:
+                return ""
+            req = urllib.request.Request(
+                f"https://bbs-api.miyoushe.com/user/api/getUserFullInfo?uid={uid}",
+                headers={
+                    "User-Agent": "okhttp/4.8.0",
+                    "x-rpc-app_version": "2.62.2",
+                    "x-rpc-client_type": "2",
+                    "Referer": "https://www.miyoushe.com/",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                data = json.loads(resp.read())
+            info = (data.get("data") or {}).get("user_info") or {}
+            return str(info.get("nickname") or "")
+        except Exception:  # noqa: BLE001 - 昵称拿不到就不显示
+            return ""
+
+    @staticmethod
+    def _plain_sign_line(line: str) -> str:
+        """去掉 emoji：签到图用的 CJK 字体没有 emoji 字形，会渲染成方框。"""
+        table = {
+            "✅ ": "√ ", "✅": "√",
+            "⏭️ ": "√ ", "⏭": "√",
+            "⚠️ ": "! ", "⚠": "!",
+            "❌ ": "× ", "❌": "×",
+            "💡 ": "· ",
+        }
+        out = line.strip()
+        for src, dst in table.items():
+            out = out.replace(src, dst)
+        return out
+
     async def _auto_sign_job(self) -> None:
         """Resume today's sign-ins and retry only undelivered summaries."""
         async with self._sign_lock:
@@ -1543,6 +1670,8 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
             users = await self.store.all_users()
             if not users:
                 return
+            # 米游社签到和森空岛签到同一轮跑：按用户各签各的，结果并进各自的私信图。
+            mys_by_user = await self._miyoushe_lines_by_user()
             for user_key, user in users.items():
                 if user_key in record["users"]:
                     continue
@@ -1569,7 +1698,16 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
                     config is None or bool(config.get("sign_dm_notify", True))
                 ):
                     try:
-                        await notifier(user_key, user, day, lines)
+                        target = self._private_umo(user_key, user)
+                        mys_lines = mys_by_user.get(target, [])
+                        merged_lines = lines + ([""] + mys_lines if mys_lines else [])
+                        merged_lines = merged_lines + [
+                            "",
+                            "已兼容米游社签到：私聊机器人发 /mys绑定 扫码登录，"
+                            "之后每天与森空岛同一轮自动签到（米游社社区 + 游戏签到）；"
+                            "若没有米游社请忽略此消息。",
+                        ]
+                        await notifier(user_key, user, day, merged_lines)
                     except Exception as exc:
                         logger.warning(
                             "[AutoSign] DM summary failed: %s", type(exc).__name__
@@ -1593,6 +1731,8 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
             for umo, text in destinations:
                 if not umo or umo in record["delivered"]:
                     continue
+                # 米游社是私聊绑定的个人账号，只并进私信图，不进群图。
+
                 try:
                     title, _, body = text.partition("\n")
                     picture = render_sign_picture(
