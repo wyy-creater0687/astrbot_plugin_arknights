@@ -8,7 +8,7 @@ from pathlib import Path
 from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 
 PLUGIN_NAME = "astrbot_plugin_arknights"
-PLUGIN_VERSION = "1.1.16"
+PLUGIN_VERSION = "1.1.17"
 
 # 插件仓库（自建定制版）。国内直连 GitHub 常常超时，所以网页访问走 gh-proxy
 # 镜像节点，源码包直链走 ghfast（该节点只代理 raw/archive，不代理仓库网页）。
@@ -252,6 +252,16 @@ HELP_SECTIONS = [
             {"cmd": "/ark签到", "desc": "森空岛签到（明日方舟 + 终末地·测试）"},
             {"cmd": "/ark订阅理智 / ark取消订阅理智", "desc": "理智回满推送到当前会话"},
             {"cmd": "/ark订阅签到 / ark取消订阅签到", "desc": "群内签到结果通知"},
+        ],
+    },
+    {
+        "title": "米游社签到（已兼容）",
+        "items": [
+            {"cmd": "/mys扫码", "desc": "米游社 APP 扫码登录，自动保存 Cookie"},
+            {"cmd": "/mys测试", "desc": "检查 Cookie 是否有效"},
+            {"cmd": "/mys签到", "desc": "立即签到：米游社社区 + 已开启的游戏"},
+            {"cmd": "/mys绑定", "desc": "绑定当前会话，接收自动签到结果"},
+            {"cmd": "/mys帮助", "desc": "米游社签到完整说明"},
         ],
     },
 ]

@@ -247,6 +247,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         logger.info("[dispatch] 已挂回 %d 个拆分处理器", ADOPTED_HANDLERS)
         # 排名缓存分层刷新：每 5 分钟后台补几行，指令本身就不再等全量采集。
         self._rank_topup_task = asyncio.create_task(self._garrison_rank_topup())
+        self._mys_notice_task = asyncio.create_task(self._notify_mys_compat())
         # Prewarming every bound account is expensive on a 2C2G VPS: it walks
         # all bindings and requests every avatar at once.  Load avatars on demand
         # unless the operator explicitly opts in.
@@ -785,6 +786,40 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         tokens = (event.message_str or "").strip().split()
         return tokens[1:] if len(tokens) > 1 else []
 
+
+    async def _notify_mys_compat(self) -> None:
+        """启动后给已订阅签到的群发一次「米游社签到已兼容」提示。"""
+        flag = Path(get_astrbot_plugin_data_path()) / PLUGIN_NAME / "mys_compat_notice.json"
+        try:
+            if flag.exists():
+                return
+            await asyncio.sleep(20)  # 等各适配器连接稳定
+            try:
+                groups = await self.store.list_sign_groups()
+            except Exception:  # noqa: BLE001
+                groups = []
+            umos = [str(g.get("umo") or "") for g in groups if g.get("umo")]
+            if not umos:
+                return
+            text = (
+                "📣 罗德岛终端已兼容「米游社签到」\n"
+                "发 /mys扫码 用米游社 APP 扫码登录（自动保存 Cookie）\n"
+                "之后每天 09:00 自动签到；/mys签到 立即签，/mys测试 查状态，/mys帮助 看说明"
+            )
+            sent = 0
+            for umo in umos:
+                if await self._notify(umo, text):
+                    sent += 1
+                await asyncio.sleep(1.5)
+            logger.info("[mys] 兼容提示已发送 %d/%d 个群", sent, len(umos))
+            if sent:
+                flag.parent.mkdir(parents=True, exist_ok=True)
+                flag.write_text(
+                    json.dumps({"sent": sent, "targets": umos, "at": datetime.now().isoformat()}, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+        except Exception:  # noqa: BLE001 - 通知失败不影响主流程
+            logger.warning("[mys] 兼容提示发送失败", exc_info=True)
 
     async def _notify(
         self,
