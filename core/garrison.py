@@ -37,6 +37,8 @@ ROMAN = ("0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII")
 # 常用盟约 / 常用策略 / 近 10 局总层 以及 `/ark<盟约>排行榜` 只统计终极模拟
 # （``modeDifficulty = ABYSS``，界面上的「终极作战」）。其它难度不参与。
 ULTIMATE_DIFFICULTY = "ABYSS"
+# 单人「规程等级」的取值范围；接口给过 20 就是满级。
+SINGLE_LEVEL_MAX = 20
 
 MAX_RECORDS = 15
 MAX_SUCCESS = 15
@@ -563,11 +565,18 @@ def build_note_context(
         )
         if match:
             solo_levels.append(int(match.group(1)))
+    # 生涯接口把单人最高规程等级放在 career.mode 里（如「规程等级16」）；
+    # 历史记录里的 mode 字段只有老接口才有，两条路都认。
+    if isinstance(career, dict):
+        match = re.search(r"(?:规程等级|难度等级)\s*(\d+)", str(career.get("mode") or ""))
+        if match:
+            solo_levels.append(int(match.group(1)))
     best_solo_level = max(solo_levels) if solo_levels else 0
     historical_best = max(0, _safe_int(historical_best))
-    best_level = max(best_solo_level, historical_best)
-    if not best_level:
-        best_level = (trophy + 9) // 10 if trophy else 0
+    if historical_best > SINGLE_LEVEL_MAX:
+        # 旧版本用「奖杯/10」兜底写进过 garrison_best.json（能到 83、122），当脏数据丢弃
+        historical_best = 0
+    best_level = min(SINGLE_LEVEL_MAX, max(best_solo_level, historical_best))
     best_label = "规程等级"
     kills = sum(_safe_int(record.get("killCnt")) for record in raw_records)
     coins = sum(_safe_int(record.get("coinCost")) for record in raw_records)
