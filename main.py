@@ -248,6 +248,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         # 排名缓存分层刷新：每 5 分钟后台补几行，指令本身就不再等全量采集。
         self._rank_topup_task = asyncio.create_task(self._garrison_rank_topup())
         self._mys_notice_task = asyncio.create_task(self._notify_mys_compat())
+        self._pending_sign_task = asyncio.create_task(self._flush_pending_sign_pushes())
         # Prewarming every bound account is expensive on a 2C2G VPS: it walks
         # all bindings and requests every avatar at once.  Load avatars on demand
         # unless the operator explicitly opts in.
@@ -786,6 +787,46 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
         tokens = (event.message_str or "").strip().split()
         return tokens[1:] if len(tokens) > 1 else []
 
+
+    async def _flush_pending_sign_pushes(self) -> None:
+        """一次性补发签到图：读 pending_sign_push.json 里的 user_key 列表，发完删文件。"""
+        path = Path(get_astrbot_plugin_data_path()) / PLUGIN_NAME / "pending_sign_push.json"
+        if not path.exists():
+            return
+        await asyncio.sleep(20)
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            keys = raw.get("users") if isinstance(raw, dict) else raw
+            keys = [str(k) for k in (keys or [])]
+            users = await self.store.all_users()
+            journal = self._read_sign_journal()
+            day = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+            rec = (journal.get(day) or {})
+            lines_by_user = rec.get("users") or {}
+            mys_by_user = await self._miyoushe_lines_by_user()
+            sent = []
+            for key in keys:
+                user = users.get(key)
+                if not user:
+                    continue
+                lines = list(lines_by_user.get(key) or [])
+                target = self._private_umo(key, user)
+                mys = mys_by_user.get(target, [])
+                merged = lines + mys
+                await self._notify_daily_sign(key, user, day, merged)
+                if mys and target:
+                    await self._notify(
+                        target,
+                        "已兼容米游社签到：私聊机器人发 /mys绑定 扫码登录，"
+                        "之后每天与森空岛同一轮自动签到；"
+                        "扫码时页面显示「原神」不用担心，那是米哈游通行证统一登录，原神 / 星穹铁道 / 绝区零 都能签；"
+                        "若没有米游社请忽略此消息。",
+                    )
+                sent.append(key)
+            path.unlink(missing_ok=True)
+            logger.info("[补发] 签到图已补发: %s", sent)
+        except Exception:  # noqa: BLE001
+            logger.warning("[补发] 签到图补发失败", exc_info=True)
 
     async def _notify_mys_compat(self) -> None:
         """启动后给已订阅签到的群发一次「米游社签到已兼容」提示。"""
@@ -1607,12 +1648,10 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
                 text = self._plain_sign_line(str(line))
                 if not text.strip():
                     continue
-                if text.startswith("【米游社每日签到】"):
-                    plain.append(f"【米游社】{nick}" if nick else "【米游社】")
-                elif text.startswith(("──", "【")):
-                    plain.append(text)
-                else:
-                    plain.append(f"{nick}：{text}" if nick else text)
+                # 图里只放「结果行」（绿色）；标题行/分隔线不画，提示语放在图后。
+                if text.startswith(("【米游社每日签到】", "──", "【")):
+                    continue
+                plain.append(f"{nick}：{text}" if nick else text)
             out[str(umo)] = plain
         return out
 
@@ -1700,14 +1739,16 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
                     try:
                         target = self._private_umo(user_key, user)
                         mys_lines = mys_by_user.get(target, [])
-                        merged_lines = lines + ([""] + mys_lines if mys_lines else [])
-                        merged_lines = merged_lines + [
-                            "",
-                            "已兼容米游社签到：私聊机器人发 /mys绑定 扫码登录，"
-                            "之后每天与森空岛同一轮自动签到（米游社社区 + 游戏签到）；"
-                            "若没有米游社请忽略此消息。",
-                        ]
+                        merged_lines = lines + mys_lines
                         await notifier(user_key, user, day, merged_lines)
+                        if mys_lines and target:
+                            await self._notify(
+                                target,
+                                "已兼容米游社签到：私聊机器人发 /mys绑定 扫码登录，"
+                                "之后每天与森空岛同一轮自动签到；"
+                        "扫码时页面显示「原神」不用担心，那是米哈游通行证统一登录，原神 / 星穹铁道 / 绝区零 都能签；"
+                        "若没有米游社请忽略此消息。",
+                            )
                     except Exception as exc:
                         logger.warning(
                             "[AutoSign] DM summary failed: %s", type(exc).__name__
