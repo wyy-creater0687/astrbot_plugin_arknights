@@ -3,11 +3,12 @@
 from core.garrison import advance_streak, current_streak
 
 
-def game(win, end, difficulty="ABYSS"):
-    """Build a minimal history record: outcome, end timestamp and tier."""
+def game(win, end, difficulty="ABYSS", mode="MULTI"):
+    """Build a minimal history record: outcome, end timestamp, mode and tier."""
     return {
         "completeState": 1 if win else 0,
         "gameEndTs": end,
+        "modeType": mode,
         "modeDifficulty": difficulty,
     }
 
@@ -39,7 +40,7 @@ def test_unsorted_input_is_sorted_by_time():
 
 
 def test_missing_outcome_counts_as_loss():
-    records = [{"gameEndTs": 10, "modeDifficulty": "ABYSS"}, game(True, 20)]
+    records = [{"gameEndTs": 10, "modeType": "MULTI", "modeDifficulty": "ABYSS"}, game(True, 20)]
     assert current_streak(records) == (1, 20)
 
 
@@ -104,3 +105,9 @@ def test_anchor_rolled_out_with_a_loss_inside_restarts():
 
 def test_empty_window_keeps_previous_state():
     assert advance_streak(7, 55, []) == (7, 55)
+
+
+def test_single_mode_games_are_ignored():
+    # 独立模拟的规程等级也带 ABYSS：不算多人终极，既不续连胜也不打断
+    records = [game(True, 20, mode="SINGLE"), game(True, 10)]
+    assert current_streak(records) == (1, 10)

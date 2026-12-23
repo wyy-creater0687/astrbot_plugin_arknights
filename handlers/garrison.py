@@ -30,6 +30,7 @@ from ..core.garrison import game_bond_rows
 from ..core.garrison import _game_stamp
 from ..core.garrison import _only_difficulty
 from ..core.garrison import ULTIMATE_DIFFICULTY
+from ..core.garrison import ULTIMATE_MODE
 from ..core.garrison import archive_bond_maxima
 from ..core.garrison import merge_bond_archive
 from ..core.garrison import merge_rows_with_archive
@@ -344,8 +345,8 @@ class GarrisonMixin:
                     for record in records
                     if record.get("trophyAfter") is not None
                 ]
-                # 连胜榜用：只算终极模拟（ABYSS），从最近一把往回数，赢一把加一，
-                # 遇败归零；其它难度不参与，既不加长也不打断。
+                # 连胜榜用：只算多人终极（MULTI + ABYSS），从最近一把往回数，赢一把加一，
+                # 遇败归零；其它难度/独立模拟不参与，既不加长也不打断。
                 streak, last_game = current_streak(records)
                 # 生涯多人场次/胜场：胜率榜要「完整」数据，森空岛只有这里给。
                 # 窗口明细最多 100 局，算不出完整胜率。
@@ -363,7 +364,9 @@ class GarrisonMixin:
                 series = sorted(
                     (
                         (int(_game_stamp(record)), int(record.get("completeState") or 0) == 1)
-                        for record in _only_difficulty(records, ULTIMATE_DIFFICULTY)
+                        for record in _only_difficulty(
+                            records, ULTIMATE_DIFFICULTY, ULTIMATE_MODE
+                        )
                     ),
                     key=lambda item: -item[0],
                 )
@@ -378,8 +381,9 @@ class GarrisonMixin:
                     "updated_at": now,
                     "v": RANK_CACHE_VERSION,
                     "avatar": avatar,
-                    # 排行榜按「单盟约单局」排名：这里存该角色每一局终极模拟的
-                    # 全部盟约层数，同一角色多局可以各自上榜，不合并、不去重。
+                    # 排行榜按「单盟约单局」排名：这里存该角色每一局多人终极
+                    # （联合模拟 · 终极难度）的全部盟约层数，同一角色多局可以
+                    # 各自上榜，不合并、不去重。
                     "games": game_bond_rows(records, build_maps(resource)),
                     "career_multi": career_multi,
                     "_streak_series": series,
@@ -782,7 +786,7 @@ class GarrisonMixin:
             "updated": datetime.fromtimestamp(updated).strftime("%m-%d %H:%M"),
             "title": "卫戍协议 · 连胜榜",
             "subtitle": (
-                f"仅终极模拟 · 赢一把 +1，断一把归零 · 共 {active_total} 个角色在榜"
+                f"仅多人终极（联合模拟 · 终极难度） · 赢一把 +1，断一把归零 · 共 {active_total} 个角色在榜"
             ),
         }
         image = await self._render("garrison_streak.html", {"rank": context})
@@ -820,7 +824,7 @@ class GarrisonMixin:
         if not active:
             yield event.plain_result(
                 "现在没有人在连胜中。\n"
-                "连胜榜只算终极模拟：最近一把终极作战还在赢才算，"
+                "连胜榜只算多人终极（联合模拟 · 终极难度）：最近一把多人终极还在赢才算，"
                 "赢一把算 1 连胜，断一把立刻归零。"
             )
             return

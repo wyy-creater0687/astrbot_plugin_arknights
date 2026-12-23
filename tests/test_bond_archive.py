@@ -26,6 +26,8 @@ def game(ts, layer, bond="叙拉古", others=()):
         "strategy": "默认",
         "strategy_icon": "",
         "success": True,
+        "modeType": "MULTI",
+        "modeDifficulty": "ABYSS",
         "bonds": bonds,
     }
 
@@ -138,6 +140,31 @@ def test_non_ultimate_difficulty_is_not_archived():
     merge_bond_archive(archive, [row(games=[normal, abyss])])
     ts = {g["ts"] for g in archive["111"]["games"]}
     assert ts == {400}
+
+
+def test_single_mode_is_not_archived():
+    """独立模拟（规程等级）也带 ABYSS 难度码，但不是多人终极，不进归档。"""
+    single = game(500, 999)
+    single["modeType"] = "SINGLE"
+    multi = game(600, 300)
+    archive = {}
+    merge_bond_archive(archive, [row(games=[single, multi])])
+    ts = {g["ts"] for g in archive["111"]["games"]}
+    assert ts == {600}
+    assert archive["111"]["games"][0]["modeType"] == "MULTI"
+    assert archive["111"]["games"][0]["modeDifficulty"] == "ABYSS"
+
+
+def test_legacy_archive_without_mode_is_dropped():
+    """旧归档没有 modeType：无法验证是多人终极，清掉。"""
+    legacy = game(700, 999)
+    legacy.pop("modeType")
+    legacy.pop("modeDifficulty")
+    multi = game(800, 280)
+    archive = {"111": {"name": "测试账号", "games": [legacy]}}
+    merge_bond_archive(archive, [row(games=[multi])])
+    ts = {g["ts"] for g in archive["111"]["games"]}
+    assert ts == {800}
 
 
 def test_per_bond_config_keeps_more_games():

@@ -510,7 +510,7 @@
       </section>
 
       <section class="gn-section">
-        <h2>常用盟约 <span class="gn-hint">{{ note.bond_hint or ('近 ' ~ note.total_display ~ ' 局 · 仅终极模拟') }}</span></h2>
+        <h2>常用盟约 <span class="gn-hint">{{ note.bond_hint or ('近 ' ~ note.total_display ~ ' 局 · 仅多人终极') }}</span></h2>
         {% if note.common_bonds %}
         <div class="gn-bonds">
           {% for row in note.common_bonds %}
@@ -530,7 +530,7 @@
       </section>
 
       <section class="gn-section">
-        <h2>常用策略 <span class="gn-hint">近 {{ note.total_display }} 局 · 仅终极模拟</span></h2>
+        <h2>常用策略 <span class="gn-hint">近 {{ note.total_display }} 局 · 仅多人终极</span></h2>
         {% if note.common_strategies %}
         <div class="gn-strats">
           {% for row in note.common_strategies %}
@@ -557,7 +557,7 @@
       <section class="gn-section">
         <h2>
           近 {{ note.recent_layers|length }} 局最高盟约
-          <span class="gn-hint">仅终极模拟 · 点高=该局层数最高的盟约，下方色条为结果</span>
+          <span class="gn-hint">仅多人终极 · 点高=该局层数最高的盟约，下方色条为结果</span>
           <span class="gn-legend"><i class="ok"></i>完成<i class="bad"></i>中断</span>
         </h2>
         {% if note.recent_layers %}

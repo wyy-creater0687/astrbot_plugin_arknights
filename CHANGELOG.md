@@ -1,3 +1,14 @@
+## 1.1.18 · 2026-12-23
+
+- 卫戍协议统计口径统一为「多人终极」：`modeType == MULTI` 且 `modeDifficulty == ABYSS`
+  - 盟约榜 / 历史归档（`game_bond_rows`、`merge_bond_archive`、`archive_rows`）
+  - 便签 常用盟约 / 常用策略 / 近 10 局（`summarize_bonds`、`summarize_strategies`、`recent_layer_series`）
+  - 连胜榜及跨窗口续算（`current_streak`、`_collect_garrison_rank` 的 series）
+  - 独立模拟（`SINGLE`）的「规程等级 16~20」在接口里也带 `modeDifficulty=ABYSS`，但属于另一套难度，不再混入。
+- `RANK_CACHE_VERSION` 5 → 6：旧缓存里的逐局 `games` 和 `streak` 会按新口径重采。
+- 归档条目记录 `modeType` / `modeDifficulty`，旧归档里无法验证为多人终极的条目清掉（原文件已备份）。
+- 页面与帮助文字：「仅终极模拟」→「仅多人终极（联合模拟 · 终极难度）」。
+
 ## 1.1.17 · 2026-12-20
 
 - 帮助卡片新增「米游社签到（已兼容）」一节，只列一条：`/mys绑定`（私聊机器人发送，扫码登录米游社，群里不出二维码）

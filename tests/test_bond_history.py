@@ -19,6 +19,7 @@ MAPS = {
 def record(bonds, ts=1796300000, difficulty=ULTIMATE_DIFFICULTY):
     return {
         "bondInfo": [{"bondId": bid, "layer": layer, "activate": 1} for bid, layer in bonds],
+        "modeType": "MULTI",
         "modeDifficulty": difficulty,
         "completeState": 1,
         "gameStartTs": str(ts),
@@ -29,8 +30,8 @@ def record(bonds, ts=1796300000, difficulty=ULTIMATE_DIFFICULTY):
 
 def test_archive_maxima_takes_the_peak():
     games = [
-        {"bonds": [{"name": "精准", "layer": 586}, {"name": "奥术", "layer": 120}]},
-        {"bonds": [{"name": "精准", "layer": 524}]},
+        {"modeType": "MULTI", "bonds": [{"name": "精准", "layer": 586}, {"name": "奥术", "layer": 120}]},
+        {"modeType": "MULTI", "bonds": [{"name": "精准", "layer": 524}]},
     ]
     assert archive_bond_maxima(games) == {"精准": 586, "奥术": 120}
 
@@ -64,3 +65,16 @@ def test_archive_bond_absent_from_window_is_not_added():
     rows = summarize_bonds([record([("aoshuShip", 349)])], MAPS, archive_max={"叙拉古": 905})
     assert [row["name"] for row in rows] == ["奥术"]
     assert rows[0]["lifetime"] is False
+
+
+def test_single_mode_is_not_counted_in_common_bonds():
+    records = [{**record([("jinqiShip", 900)]), "modeType": "SINGLE"}]
+    assert summarize_bonds(records, MAPS) == []
+
+
+def test_archive_maxima_skips_non_multi_games():
+    games = [
+        {"modeType": "SINGLE", "bonds": [{"name": "精准", "layer": 999}]},
+        {"modeType": "MULTI", "bonds": [{"name": "精准", "layer": 500}]},
+    ]
+    assert archive_bond_maxima(games) == {"精准": 500}

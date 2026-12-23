@@ -34,9 +34,12 @@ DIFFICULTY_LABELS = {
 # ``chessLevel`` is 1..6; index 0 holds the fallback for a missing level.
 ROMAN = ("0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII")
 
-# 常用盟约 / 常用策略 / 近 10 局总层 以及 `/ark<盟约>排行榜` 只统计终极模拟
-# （``modeDifficulty = ABYSS``，界面上的「终极作战」）。其它难度不参与。
+# 常用盟约 / 常用策略 / 近 10 局总层 以及 `/ark<盟约>排行榜` 只统计「多人终极」：
+# 联合模拟（``modeType = MULTI``）+ 终极难度（``modeDifficulty = ABYSS``）。
+# 独立模拟（``SINGLE``）是另一套难度（规程等级 N）；接口里规程等级 16~20
+# 也带 ``modeDifficulty = ABYSS``，只按难度筛会把独立模拟混进多人终极的榜。
 ULTIMATE_DIFFICULTY = "ABYSS"
+ULTIMATE_MODE = "MULTI"
 # 单人「规程等级」的取值范围；接口给过 20 就是满级。
 SINGLE_LEVEL_MAX = 20
 
@@ -251,6 +254,7 @@ def current_streak(
     records: list[dict[str, Any]],
     *,
     difficulty: str | None = ULTIMATE_DIFFICULTY,
+    mode: str | None = ULTIMATE_MODE,
 ) -> tuple[int, int]:
     """Count the caller's current win streak in a garrison history log.
 
@@ -258,23 +262,26 @@ def current_streak(
     loss, so a single defeat resets it to zero — that is exactly the rule the
     streak board shows. Only ``completeState == 1`` counts as a win.
 
-    Only one difficulty tier is counted by default: 终极模拟 (``ABYSS``), the
-    same tier the bond rankings and the note card use. Games of other tiers are
-    skipped entirely — they neither extend nor break the streak, and the
-    returned timestamp is the newest counted game rather than the newest game
-    in the log.
+    Only 多人终极 is counted by default: 联合模拟 (``modeType == "MULTI"``) at
+    终极难度 (``modeDifficulty == "ABYSS"``), the same games the bond rankings
+    and the note card use. 独立模拟（规程等级 N）虽然也带 ABYSS 难度码，但属于另一套
+    难度，不算在内。Games of other tiers are skipped entirely — they neither
+    extend nor break the streak, and the returned timestamp is the newest
+    counted game rather than the newest game in the log.
 
     Args:
         records: Raw ``data.records`` entries from the history log.
-        difficulty: Tier to count; defaults to 终极模拟. ``None`` counts every
-            tier (standard, 险境, 绝境, 终极 and 快速 alike).
+        difficulty: Tier to count; defaults to 终极难度 (``ABYSS``). ``None``
+            counts every tier (and every mode).
+        mode: Mode to count; defaults to 联合模拟 (``MULTI``). Ignored when
+            ``difficulty`` is ``None``.
 
     Returns:
         Pair of ``(streak, newest_ts)``. ``streak`` is 0 when the newest
         counted game was a loss or no game of that tier exists; ``newest_ts``
         is 0 when nothing was counted.
     """
-    counted = _only_difficulty(records, difficulty)
+    counted = _only_difficulty(records, difficulty, mode if difficulty else None)
     ordered = sorted(counted, key=_game_stamp, reverse=True)
     streak = 0
     for record in ordered:
@@ -693,16 +700,29 @@ def _bond_row(raw: dict[str, Any], layer: int) -> dict[str, Any]:
 def _only_difficulty(
     records: list[dict[str, Any]] | None,
     difficulty: str | None,
+    mode: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Keep only records of one difficulty tier (``ABYSS`` = 终极模拟)."""
+    """Keep only records of one difficulty tier (``ABYSS`` = 终极难度).
+
+    ``mode`` further restricts ``modeType`` (``MULTI`` = 联合模拟 / 多人,
+    ``SINGLE`` = 独立模拟). 独立模拟的「规程等级 16~20」在接口里同样带
+    ``modeDifficulty=ABYSS``，所以「终极模拟」的统计必须同时限定
+    ``modeType == "MULTI"``，否则会把单人的规程等级算进来。
+    """
     rows = [record for record in (records or []) if isinstance(record, dict)]
-    if not difficulty:
-        return rows
-    return [
-        record
-        for record in rows
-        if str(record.get("modeDifficulty") or "") == difficulty
-    ]
+    if difficulty:
+        rows = [
+            record
+            for record in rows
+            if str(record.get("modeDifficulty") or "") == difficulty
+        ]
+    if mode:
+        rows = [
+            record
+            for record in rows
+            if str(record.get("modeType") or "") == mode
+        ]
+    return rows
 
 
 def _bond_layers(record: dict[str, Any], maps: dict[str, Any]) -> list[dict[str, Any]]:
@@ -734,6 +754,8 @@ def archive_bond_maxima(
     """
     best: dict[str, int] = {}
     for game in games or []:
+        if str((game or {}).get("modeType") or "") != ULTIMATE_MODE:
+            continue
         for bond in (game or {}).get("bonds") or []:
             name = str(bond.get("name") or "")
             if not name:
@@ -750,6 +772,7 @@ def summarize_bonds(
     limit: int = 5,
     *,
     difficulty: str | None = ULTIMATE_DIFFICULTY,
+    mode: str | None = ULTIMATE_MODE,
     archive_max: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     """Rank the bonds a player actually stacked, by games played.
@@ -768,7 +791,7 @@ def summarize_bonds(
         ``lifetime``.
     """
     stats: dict[str, dict[str, Any]] = {}
-    for record in _only_difficulty(records, difficulty):
+    for record in _only_difficulty(records, difficulty, mode):
         seen: set[str] = set()
         for bond in record.get("bondInfo") or []:
             bond_id = str(bond.get("bondId") or "")
@@ -809,6 +832,7 @@ def summarize_strategies(
     limit: int = 6,
     *,
     difficulty: str | None = ULTIMATE_DIFFICULTY,
+    mode: str | None = ULTIMATE_MODE,
 ) -> list[dict[str, Any]]:
     """Rank the strategies (``bandId``) a player used, with win rates.
 
@@ -823,7 +847,7 @@ def summarize_strategies(
         ``rate`` and ``tone``.
     """
     stats: dict[str, dict[str, Any]] = {}
-    for record in _only_difficulty(records, difficulty):
+    for record in _only_difficulty(records, difficulty, mode):
         band_id = str(record.get("bandId") or "")
         if not band_id:
             continue
@@ -866,6 +890,7 @@ def recent_layer_series(
     pad_top: int = 26,
     pad_bottom: int = 34,
     difficulty: str | None = ULTIMATE_DIFFICULTY,
+    mode: str | None = ULTIMATE_MODE,
 ) -> list[dict[str, Any]]:
     """Build the "last N games" total-layer series, oldest first.
 
@@ -889,7 +914,7 @@ def recent_layer_series(
         Points with ``value`` (the lead bond's layer), ``bond_name``,
         ``success``, ``main_icon``, ``ratio``, ``x``, ``y`` and ``bonds``.
     """
-    picked = _only_difficulty(records, difficulty)[: max(0, limit)]
+    picked = _only_difficulty(records, difficulty, mode)[: max(0, limit)]
     series = []
     for record in reversed(picked):
         bonds = _bond_layers(record, maps)
@@ -929,6 +954,7 @@ def game_bond_rows(
     maps: dict[str, Any],
     *,
     difficulty: str | None = ULTIMATE_DIFFICULTY,
+    mode: str | None = ULTIMATE_MODE,
 ) -> list[dict[str, Any]]:
     """Flatten one role's games into per-game bond rows.
 
@@ -946,7 +972,7 @@ def game_bond_rows(
         ``strategy_icon``, ``success``, ``start`` and ``ts``.
     """
     rows: list[dict[str, Any]] = []
-    for record in _only_difficulty(records, difficulty):
+    for record in _only_difficulty(records, difficulty, mode):
         bonds = _bond_layers(record, maps)
         if not bonds:
             continue
@@ -972,6 +998,7 @@ def best_bond_game(
     maps: dict[str, Any],
     *,
     difficulty: str | None = ULTIMATE_DIFFICULTY,
+    mode: str | None = ULTIMATE_MODE,
 ) -> dict[str, Any] | None:
     """Pick one role's highest total-layer game and its lead bond.
 
@@ -985,7 +1012,7 @@ def best_bond_game(
         run metadata, or ``None`` when no record stacked a layer.
     """
     best: dict[str, Any] | None = None
-    for record in _only_difficulty(records, difficulty):
+    for record in _only_difficulty(records, difficulty, mode):
         if not isinstance(record, dict):
             continue
         bonds = _bond_layers(record, maps)
@@ -1339,6 +1366,15 @@ def merge_bond_archive(
         bucket["avatar"] = str(row.get("avatar") or bucket.get("avatar") or "")
         bucket["owner"] = str(row.get("owner") or bucket.get("owner") or "")
         games = bucket.setdefault("games", [])
+        # 旧归档没存模式：无法验证是否多人终极的一律清掉（只认 MULTI + ABYSS）。
+        games = [
+            game
+            for game in games
+            if str(game.get("modeType") or "") == ULTIMATE_MODE
+            and str(game.get("modeDifficulty") or ULTIMATE_DIFFICULTY)
+            == ULTIMATE_DIFFICULTY
+        ]
+        bucket["games"] = games
         seen = {int(game.get("ts") or 0) for game in games}
         for game in row.get("games") or []:
             ts = int(game.get("ts") or 0)
@@ -1350,12 +1386,24 @@ def merge_bond_archive(
             tier = str(game.get("modeDifficulty") or game.get("difficulty") or "")
             if tier and tier != ULTIMATE_DIFFICULTY:
                 continue
+            # 只收多人（联合模拟）终极：独立模拟的规程等级在接口里也带 ABYSS 难度码。
+            if str(game.get("modeType") or "") != ULTIMATE_MODE:
+                continue
             if not any(int(bond.get("layer") or 0) > 0 for bond in game.get("bonds") or []):
                 continue
             games.append(
                 {
                     key: game.get(key)
-                    for key in ("ts", "start", "strategy", "strategy_icon", "success", "bonds")
+                    for key in (
+                        "ts",
+                        "start",
+                        "strategy",
+                        "strategy_icon",
+                        "success",
+                        "bonds",
+                        "modeType",
+                        "modeDifficulty",
+                    )
                 }
             )
             seen.add(ts)
@@ -1370,7 +1418,11 @@ def archive_rows(archive: dict[str, Any]) -> list[dict[str, Any]]:
     for uid, bucket in (archive or {}).items():
         if not isinstance(bucket, dict):
             continue
-        games = bucket.get("games") or []
+        games = [
+            game
+            for game in bucket.get("games") or []
+            if str(game.get("modeType") or "") == ULTIMATE_MODE
+        ]
         if not games:
             continue
         out.append(

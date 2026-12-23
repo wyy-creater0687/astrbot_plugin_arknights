@@ -12,9 +12,10 @@ MAPS = {
 }
 
 
-def record(bonds, ts=1796300000, difficulty=ULTIMATE_DIFFICULTY, success=True):
+def record(bonds, ts=1796300000, difficulty=ULTIMATE_DIFFICULTY, success=True, mode="MULTI"):
     return {
         "bondInfo": [{"bondId": bid, "layer": layer, "activate": 1} for bid, layer in bonds],
+        "modeType": mode,
         "modeDifficulty": difficulty,
         "completeState": 1 if success else 0,
         "gameStartTs": str(ts),
@@ -48,4 +49,10 @@ def test_zero_layer_bonds_are_dropped():
 
 def test_non_ultimate_games_do_not_enter():
     rows = game_bond_rows([record([("siracusaShip", 905)], difficulty="HARD")], MAPS)
+    assert rows == []
+
+
+def test_single_mode_does_not_enter_even_with_abyss_tier():
+    """独立模拟的规程等级 16~20 也带 modeDifficulty=ABYSS，但不能上多人终极的盟约榜。"""
+    rows = game_bond_rows([record([("siracusaShip", 999)], mode="SINGLE")], MAPS)
     assert rows == []
