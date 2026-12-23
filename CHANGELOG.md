@@ -1,3 +1,8 @@
+## 1.1.19 · 2026-12-23
+
+- 私聊「已兼容米游社签到」提示改为每个用户只发一次：新增 `_notify_mys_hint_once(target)`，成功发送后写入 `mys_user_notice.json`（按私聊 umo 记录），每日签到 `_auto_sign_job` 与启动补发 `_flush_pending_sign_pushes` 都走它，不再每天重复发。
+- 发送失败不落盘，第二天会重试；群里的兼容通知保持原有一次性的 `mys_compat_notice.json` 逻辑。
+
 ## 1.1.18 · 2026-12-23
 
 - 卫戍协议统计口径统一为「多人终极」：`modeType == MULTI` 且 `modeDifficulty == ABYSS`

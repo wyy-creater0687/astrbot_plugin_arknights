@@ -815,18 +815,43 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
                 merged = lines + mys
                 await self._notify_daily_sign(key, user, day, merged)
                 if mys and target:
-                    await self._notify(
-                        target,
-                        "已兼容米游社签到：私聊机器人发 /mys绑定 扫码登录，"
-                        "之后每天与森空岛同一轮自动签到；"
-                        "扫码时页面显示「原神」不用担心，那是米哈游通行证统一登录，原神 / 星穹铁道 / 绝区零 都能签；"
-                        "若没有米游社请忽略此消息。",
-                    )
+                    await self._notify_mys_hint_once(target)
                 sent.append(key)
             path.unlink(missing_ok=True)
             logger.info("[补发] 签到图已补发: %s", sent)
         except Exception:  # noqa: BLE001
             logger.warning("[补发] 签到图补发失败", exc_info=True)
+
+    async def _notify_mys_hint_once(self, target: str) -> bool:
+        """私聊发「已兼容米游社签到」提示：每个用户只发一次，成功后才记下来。"""
+        if not target:
+            return False
+        flag = Path(get_astrbot_plugin_data_path()) / PLUGIN_NAME / "mys_user_notice.json"
+        try:
+            data = json.loads(flag.read_text(encoding="utf-8")) if flag.exists() else {}
+            sent_targets = set(str(x) for x in (data.get("targets") or []))
+        except Exception:  # noqa: BLE001
+            sent_targets = set()
+        if target in sent_targets:
+            return False
+        ok = await self._notify(
+            target,
+            "已兼容米游社签到：私聊机器人发 /mys绑定 扫码登录，"
+            "之后每天与森空岛同一轮自动签到；"
+            "扫码时页面显示「原神」不用担心，那是米哈游通行证统一登录，原神 / 星穹铁道 / 绝区零 都能签；"
+            "若没有米游社请忽略此消息。",
+        )
+        if ok:
+            sent_targets.add(target)
+            try:
+                flag.parent.mkdir(parents=True, exist_ok=True)
+                flag.write_text(
+                    json.dumps({"targets": sorted(sent_targets)}, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+            except Exception:  # noqa: BLE001 - 记录失败只影响下次是否重发
+                logger.warning("[mys] 私聊提示记录写入失败", exc_info=True)
+        return ok
 
     async def _notify_mys_compat(self) -> None:
         """启动后给已订阅签到的群发一次「米游社签到已兼容」提示。"""
@@ -1742,13 +1767,7 @@ class ArknightsPlugin(GarrisonMixin, BindMixin, AnnounceMixin, GachaMixin, Rende
                         merged_lines = lines + mys_lines
                         await notifier(user_key, user, day, merged_lines)
                         if mys_lines and target:
-                            await self._notify(
-                                target,
-                                "已兼容米游社签到：私聊机器人发 /mys绑定 扫码登录，"
-                                "之后每天与森空岛同一轮自动签到；"
-                        "扫码时页面显示「原神」不用担心，那是米哈游通行证统一登录，原神 / 星穹铁道 / 绝区零 都能签；"
-                        "若没有米游社请忽略此消息。",
-                            )
+                            await self._notify_mys_hint_once(target)
                     except Exception as exc:
                         logger.warning(
                             "[AutoSign] DM summary failed: %s", type(exc).__name__
