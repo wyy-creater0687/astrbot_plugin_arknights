@@ -26,6 +26,8 @@ from ..core.garrison import winrate_rows
 from ..core.garrison import WINRATE_MIN_RATE
 from ..core.garrison import WINRATE_MIN_GAMES
 from ..core.garrison import current_streak
+from ..core.garrison import current_loss_streak
+from ..core.garrison import advance_loss_streak
 from ..core.garrison import game_bond_rows
 from ..core.garrison import _game_stamp
 from ..core.garrison import _only_difficulty
@@ -348,6 +350,9 @@ class GarrisonMixin:
                 # 连胜榜用：只算多人终极（MULTI + ABYSS），从最近一把往回数，赢一把加一，
                 # 遇败归零；其它难度/独立模拟不参与，既不加长也不打断。
                 streak, last_game = current_streak(records)
+                # 连败榜用：同样只算多人终极（MULTI + ABYSS），从最近一把往回数，
+                # 输一把加一，遇胜归零；其它难度/独立模拟不参与。
+                loss_streak, last_loss = current_loss_streak(records)
                 # 生涯多人场次/胜场：胜率榜要「完整」数据，森空岛只有这里给。
                 # 窗口明细最多 100 局，算不出完整胜率。
                 career_multi: list[int] = [0, 0]
@@ -378,6 +383,8 @@ class GarrisonMixin:
                     "records": len(records),
                     "streak": streak,
                     "last_game": last_game,
+                    "loss_streak": loss_streak,
+                    "loss_last_game": last_loss,
                     "updated_at": now,
                     "v": RANK_CACHE_VERSION,
                     "avatar": avatar,
@@ -409,6 +416,15 @@ class GarrisonMixin:
             row["streak_anchor"] = anchor
             if anchor:
                 row["last_game"] = anchor
+            loss_streak, loss_anchor = advance_loss_streak(
+                int(prev.get("loss_streak") or 0),
+                int(prev.get("loss_streak_anchor") or 0),
+                series,
+            )
+            row["loss_streak"] = loss_streak
+            row["loss_streak_anchor"] = loss_anchor
+            if loss_anchor:
+                row["loss_last_game"] = loss_anchor
         for uid, row in stale.items():
             rows.setdefault(uid, row)
         merged = dict(cache)
@@ -837,6 +853,79 @@ class GarrisonMixin:
             active, await self._caller_uid(event), limit=40
         )
         async for result in self._emit_streak_rank(
+            event, entries, len(active), updated
+        ):
+            yield result
+
+    async def _emit_loss_streak_rank(
+        self,
+        event: AstrMessageEvent,
+        entries: list[dict[str, Any]],
+        active_total: int,
+        updated: int,
+    ):
+        """Render the loss-streak board, falling back to plain text."""
+        for row in entries:
+            last = int(row.get("loss_last_game") or 0)
+            row["last_text"] = (
+                datetime.fromtimestamp(last).strftime("%m-%d %H:%M") if last else "—"
+            )
+        context = {
+            "entries": entries,
+            "total": active_total,
+            "updated": datetime.fromtimestamp(updated).strftime("%m-%d %H:%M"),
+            "title": "卫戍协议 · 连败榜",
+            "subtitle": (
+                f"仅多人终极（联合模拟 · 终极难度） · 输一把 +1，赢一把归零 · 共 {active_total} 个角色在榜"
+            ),
+        }
+        image = await self._render("garrison_loss_streak.html", {"rank": context})
+        if image is None:
+            lines = [f"{context['title']}（共 {active_total} 个角色）"]
+            lines += [
+                f"{row['rank']}. {row['name']} · {row['loss_streak']} 连败"
+                for row in entries
+            ]
+            yield event.plain_result("\n".join(lines))
+            return
+        yield event.chain_result([Image.fromFileSystem(str(image))])
+
+    @filter.command("连败榜", alias={"ark连败榜", "卫戍连败榜", "ark卫戍连败榜"})
+    async def show_loss_streak_rank(self, event: AstrMessageEvent):
+        """Show the live garrison loss-streak board (多人终极 only).
+
+        与连胜榜对称：只统计多人终极（联合模拟 · 终极难度；独立模拟不参与），
+        从每个绑定角色最近一把往回数，输一把 +1，遇到一场胜利就归零；只列出至少
+        1 连败的角色，同连败时最近刚输的排前面。
+        """
+        rows, updated = await self._collect_garrison_rank(
+            requester_uid=await self._caller_uid(event)
+        )
+        active = [
+            row
+            for row in rows
+            if int(row.get("loss_streak") or 0) >= 1
+            and int(row.get("v") or 0) >= RANK_CACHE_VERSION
+        ]
+        if not active:
+            yield event.plain_result(
+                "现在没有人在连败中。\n"
+                "连败榜只算多人终极（联合模拟 · 终极难度）：最近一把多人终极输了才算，"
+                "输一把算 1 连败，赢一把立刻归零。"
+            )
+            return
+        # 连败数优先；同连败的按最近一把的时间排，刚输的在前。
+        active.sort(
+            key=lambda row: (
+                int(row.get("loss_streak") or 0),
+                int(row.get("loss_last_game") or 0),
+            ),
+            reverse=True,
+        )
+        entries = self._garrison_rank_entries(
+            active, await self._caller_uid(event), limit=40
+        )
+        async for result in self._emit_loss_streak_rank(
             event, entries, len(active), updated
         ):
             yield result

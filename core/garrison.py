@@ -340,6 +340,86 @@ def advance_streak(
     return win_run, latest
 
 
+def current_loss_streak(
+    records: list[dict[str, Any]],
+    *,
+    difficulty: str | None = ULTIMATE_DIFFICULTY,
+    mode: str | None = ULTIMATE_MODE,
+) -> tuple[int, int]:
+    """Count the caller's current losing streak in a garrison history log.
+
+    与 :func:`current_streak` 对称：只算多人终极（联合模拟 ``MULTI`` + 终极难度
+    ``ABYSS``），从最近一把往回数，输一把 +1，遇到一场胜利就归零；其它难度 /
+    独立模拟的局不参与，既不加长也不打断。``completeState == 1`` 才算胜利。
+
+    Args:
+        records: Raw ``data.records`` entries from the history log.
+        difficulty: Tier to count; defaults to 终极难度 (``ABYSS``). ``None``
+            counts every tier (and every mode).
+        mode: Mode to count; defaults to 联合模拟 (``MULTI``). Ignored when
+            ``difficulty`` is ``None``.
+
+    Returns:
+        Pair of ``(loss_streak, newest_ts)``. ``loss_streak`` is 0 when the
+        newest counted game was a win or no game of that tier exists;
+        ``newest_ts`` is 0 when nothing was counted.
+    """
+    counted = _only_difficulty(records, difficulty, mode if difficulty else None)
+    ordered = sorted(counted, key=_game_stamp, reverse=True)
+    streak = 0
+    for record in ordered:
+        if int(record.get("completeState") or 0) == 1:
+            break
+        streak += 1
+    return streak, (_game_stamp(ordered[0]) if ordered else 0)
+
+
+def advance_loss_streak(
+    prev_streak: int,
+    prev_anchor: int,
+    series: list[tuple[int, bool]],
+) -> tuple[int, int]:
+    """Carry a losing streak across the 100-game window (mirror of advance_streak).
+
+    * 锚点还在本次窗口里：锚点之后新增的局若全是败局，就加到旧连败上；中间只要
+      出现一场胜利，连败按胜利之后重新算。
+    * 锚点已经滚出窗口，但本次窗口满 100 局且全败：说明这段时间一场没赢，
+      旧连败直接 +100（窗口里没有一局被重复计数）。
+
+    Args:
+        prev_streak: 上次记录的连败数。
+        prev_anchor: 上次记录的锚点（那一局的 ts），0 表示没有。
+        series: 本次窗口内的 ``(ts, 是否胜利)``，按 ts 降序，只含多人终极。
+
+    Returns:
+        ``(streak, anchor)``，anchor 是本次窗口最新一局的时间。
+    """
+    if not series:
+        return max(0, int(prev_streak or 0)), int(prev_anchor or 0)
+
+    latest = int(series[0][0])
+    loss_run = 0
+    for _ts, win in series:
+        if win:
+            break
+        loss_run += 1
+
+    index = next(
+        (i for i, (ts, _win) in enumerate(series) if int(ts) == int(prev_anchor or 0)),
+        None,
+    )
+    if index is not None:
+        # 锚点之后（比锚点新）的局全是败局 -> 续上旧连败
+        if all(not win for _ts, win in series[:index]):
+            return max(0, int(prev_streak or 0)) + index, latest
+        return loss_run, latest
+
+    # 锚点不在窗口里：只有「满窗口全败」才能确认连败没断，按 100 局续一次
+    if prev_streak and len(series) >= 100 and loss_run == len(series):
+        return int(prev_streak) + len(series), latest
+    return loss_run, latest
+
+
 def build_user(
     player_info: dict[str, Any] | None,
     maps: dict[str, Any],

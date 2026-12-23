@@ -1,3 +1,18 @@
+## 1.1.20 · 2026-12-23
+
+- 新增卫戍协议「连败榜」`/连败榜`（别名 `ark连败榜`、`卫戍连败榜`、`ark卫戍连败榜`）：
+  - `core/garrison.py` 新增 `current_loss_streak` / `advance_loss_streak`，与连胜榜完全对称；
+    只统计多人终极（`modeType == MULTI` 且 `modeDifficulty == ABYSS`），输一把 +1、赢一把归零，
+    其它难度 / 独立模拟既不延长也不打断；跨 100 局窗口用锚点续算。
+  - `handlers/garrison.py`：`_collect_garrison_rank` 写入 `loss_streak` / `loss_last_game` /
+    `loss_streak_anchor`；新增 `show_loss_streak_rank`（上限 40 行，同连败时刚输的在前）与
+    `_emit_loss_streak_rank`。
+  - 新模板 `templates/garrison_loss_streak.html`（红橙主题）。
+  - `RANK_CACHE_VERSION` 6 → 7；旧缓存行按逐局结果补齐连败字段并标 v7。
+- 帮助文字版 / 卡片加入 `/连败榜`；`PUBLIC_COMMANDS` 加入 `连败榜`。
+- 测试：`test_streak.py` 补连败用例；`test_bond_command_collision.py` 补连败榜别名；
+  `integration_check.py` 的 `EXPECTED_COMMANDS` 加 `连败榜`、并加「连败榜不触发盟约榜提示」。
+
 ## 1.1.19 · 2026-12-23
 
 - 私聊「已兼容米游社签到」提示改为每个用户只发一次：新增 `_notify_mys_hint_once(target)`，成功发送后写入 `mys_user_notice.json`（按私聊 umo 记录），每日签到 `_auto_sign_job` 与启动补发 `_flush_pending_sign_pushes` 都走它，不再每天重复发。

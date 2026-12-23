@@ -12,6 +12,10 @@ KNOWN = {
     "ark连胜榜",
     "卫戍连胜榜",
     "ark卫戍连胜榜",
+    "连败榜",
+    "ark连败榜",
+    "卫戍连败榜",
+    "ark卫戍连败榜",
     "理智",
     "ark理智",
 }
@@ -34,6 +38,12 @@ def test_own_command_names_let_bond_regex_pass():
         "卫戍连胜榜",
         "/ark卫戍连胜榜",
         "连胜榜 刷新",
+        "/连败榜",
+        "连败榜",
+        "ark连败榜",
+        "卫戍连败榜",
+        "/ark卫戍连败榜",
+        "连败榜 刷新",
     ):
         assert is_own_command_name(text, KNOWN), text
 

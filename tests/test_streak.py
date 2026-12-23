@@ -1,6 +1,11 @@
 """Tests for the garrison win-streak counter behind 连胜榜."""
 
-from core.garrison import advance_streak, current_streak
+from core.garrison import (
+    advance_loss_streak,
+    advance_streak,
+    current_loss_streak,
+    current_streak,
+)
 
 
 def game(win, end, difficulty="ABYSS", mode="MULTI"):
@@ -111,3 +116,63 @@ def test_single_mode_games_are_ignored():
     # 独立模拟的规程等级也带 ABYSS：不算多人终极，既不续连胜也不打断
     records = [game(True, 20, mode="SINGLE"), game(True, 10)]
     assert current_streak(records) == (1, 10)
+
+
+# ── 连败榜（与连胜榜对称） ──────────────────────────────────────────────
+
+def test_loss_streak_counts_every_loss_from_newest():
+    records = [game(False, 10), game(False, 20), game(False, 30)]
+    assert current_loss_streak(records) == (3, 30)
+
+
+def test_a_win_breaks_the_loss_streak():
+    # 老到新：负 负 胜 负 负 → 最近两把都是负，2 连败
+    records = [game(False, 10), game(False, 20), game(True, 30), game(False, 40), game(False, 50)]
+    assert current_loss_streak(records) == (2, 50)
+
+
+def test_newest_win_resets_loss_streak_to_zero():
+    records = [game(False, 10), game(False, 20), game(True, 30)]
+    assert current_loss_streak(records) == (0, 30)
+
+
+def test_empty_log_has_no_loss_streak():
+    assert current_loss_streak([]) == (0, 0)
+
+
+def test_loss_streak_ignores_single_and_other_tiers():
+    # 独立模拟的规程等级带 ABYSS 也不算；中间夹着其它难度不会打断连败
+    records = [
+        game(False, 10),
+        game(True, 20, "NORMAL"),
+        game(False, 25, "SINGLE"),
+        game(False, 30),
+    ]
+    assert current_loss_streak(records) == (2, 30)
+
+
+def test_loss_streak_advance_anchor_inside_window_extends():
+    assert advance_loss_streak(0, 0, series((30, False), (20, False), (10, True))) == (2, 30)
+    assert advance_loss_streak(100, 20, series((40, False), (30, False), (20, False), (10, False))) == (102, 40)
+
+
+def test_loss_streak_advance_win_after_anchor_resets():
+    # 锚点之后先赢一场再输两场 -> 只剩 2 连败，不能续到 102
+    streak, anchor = advance_loss_streak(
+        100, 20, series((40, False), (35, False), (30, True), (20, False))
+    )
+    assert (streak, anchor) == (2, 40)
+
+
+def test_loss_streak_advance_anchor_rolled_out_full_window_all_losses():
+    window = [(ts, False) for ts in range(200, 100, -1)]
+    assert advance_loss_streak(100, 99, window) == (200, 200)
+
+
+def test_loss_streak_advance_anchor_rolled_out_with_a_win_restarts():
+    window = [(200, True)] + [(ts, False) for ts in range(199, 100, -1)]
+    assert advance_loss_streak(100, 99, window) == (0, 200)
+
+
+def test_loss_streak_advance_empty_window_keeps_previous_state():
+    assert advance_loss_streak(7, 55, []) == (7, 55)

@@ -8,7 +8,7 @@ from pathlib import Path
 from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 
 PLUGIN_NAME = "astrbot_plugin_arknights"
-PLUGIN_VERSION = "1.1.19"
+PLUGIN_VERSION = "1.1.20"
 
 # 插件仓库（自建定制版）。国内直连 GitHub 常常超时，所以网页访问走 gh-proxy
 # 镜像节点，源码包直链走 ghfast（该节点只代理 raw/archive，不代理仓库网页）。
@@ -26,7 +26,7 @@ REPO_ZIP = f"https://ghfast.top/{REPO_URL}/archive/refs/heads/main.zip"
 GARRISON_SINGLE_PAGE_LIMIT = 30
 GARRISON_PAGE_SIZE = 20
 
-RANK_CACHE_VERSION = 6
+RANK_CACHE_VERSION = 7
 
 # 主盟约叠层榜默认展示前 10 名；`ark<盟约>排行榜 20` 可以放宽，上限防止出图爆炸。
 BOND_RANK_DEFAULT = 10
@@ -135,6 +135,7 @@ HELP_TEXT = """罗德岛终端 · 明日方舟助手
 /ark卫戍总排名        所有绑定角色的卫戍奖杯排行（出图）
 /ark卫戍群排名        本群成员的卫戍奖杯排行（出图）
 /连胜榜              卫戍协议连胜榜：@机器人说「连胜榜」即可，只算多人终极，赢一把 +1，断一把归零
+/连败榜              卫戍协议连败榜：@机器人说「连败榜」即可，只算多人终极，输一把 +1，赢一把归零
 /胜率榜              卫戍协议胜率榜：联合模拟（多人）完整生涯，至少 10 局才上榜
 /ark<盟约>排行榜 [数量]  单个盟约的叠层排行，写「排行榜/排行/榜」都行，默认前 10，结尾加「刷新」强制重采（出图）
 
@@ -222,6 +223,7 @@ HELP_SECTIONS = [
             {"cmd": "/ark卫戍总排名", "desc": "所有绑定角色的卫戍奖杯排行（出图，每次实时刷新）"},
             {"cmd": "/ark卫戍群排名", "desc": "本群成员的卫戍奖杯排行（出图）"},
             {"cmd": "/连胜榜", "desc": "卫戍协议连胜榜，发 /连胜榜（或 @机器人 说）即可；只算多人终极（联合模拟·终极难度），赢一把 +1，断一把归零（出图）"},
+            {"cmd": "/连败榜", "desc": "卫戍协议连败榜，发 /连败榜（或 @机器人 说）即可；只算多人终极（联合模拟·终极难度），输一把 +1，赢一把归零（出图）"},
             {"cmd": "/胜率榜", "desc": "卫戍协议胜率榜，联合模拟（多人）完整生涯；胜率 = 胜场 ÷ 场次，至少 10 局才上榜（出图）"},
             {
                 "cmd": "/ark<盟约>排行榜 [数量]",
