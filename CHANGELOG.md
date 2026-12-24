@@ -1,3 +1,13 @@
+## 1.1.21 · 2026-12-24
+
+- 重写盟约归档修剪逻辑（`core/garrison.py`）：
+  - `BOND_ARCHIVE_PER_BOND` 10 → 50（新增 `BOND_ARCHIVE_TOP_MAX = 50`，与 `BOND_RANK_MAX` 一致）；去掉旧的「每角色每盟约前 10 + 总容量 cap」逻辑（`_prune_archive_games`、`BOND_ARCHIVE_MAX_GAMES` 已删除）。
+  - 新增 `_is_archivable_game` / `_is_rankable_game` / `_prune_archive_to_top`：对局池 = 全部缓存行的逐局数据（多人终极，输赢都上盟约榜）∪ 归档有效局；每个盟约各自按 (层数降序, ts 降序, uid) 取前 N 名，归档里不在各盟约前 N 的盟约记录删除；一局全删则整局删除；非 MULTI+ABYSS+通关 / 无模式旧数据一并清掉。
+  - `merge_bond_archive` 合并后统一走 `_prune_archive_to_top`。
+  - `handlers/garrison.py::_collect_garrison_rank`：归档合并传入全量缓存行 `merged`，每次采集都保存（裁剪可能没有新增也要落盘）；`bond_archive_per_bond` 夹在 1~50。
+  - `_conf_schema.json` 与线上配置 `bond_archive_per_bond` 改为 50；归档线上数据已按新规则清理（原文件已备份）。
+  - 测试 `tests/test_bond_archive.py` 按新口径重写（前 50、跨角色全局排名、按盟约单独裁剪、旧脏数据清理等）。
+
 ## 1.1.20 · 2026-12-23
 
 - 新增卫戍协议「连败榜」`/连败榜`（别名 `ark连败榜`、`卫戍连败榜`、`ark卫戍连败榜`）：

@@ -124,8 +124,8 @@
   },
   "bond_archive_per_bond": {
     "type": "int",
-    "description": "盟约榜归档：每个盟约保留的最高分局数（默认 10，越大历史越厚、文件越大）",
-    "default": 10
+    "description": "盟约榜归档：每个盟约只保留该盟约榜前 N 名（默认 50，上限 50，与榜单上限一致）；掉出前 N 的归档记录会被删除",
+    "default": 50
   },
   "render_concurrency": {
     "type": "int",

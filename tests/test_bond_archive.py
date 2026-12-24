@@ -1,4 +1,4 @@
-"""盟约榜历史归档：老的高分局被挤出 100 局窗口后仍要留在榜上。"""
+"""盟约榜历史归档：只留各盟约榜前 50，只收多人终极通关局。"""
 
 from __future__ import annotations
 
@@ -8,9 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.garrison import (  # noqa: E402
-    BOND_ARCHIVE_MAX_GAMES,
     BOND_ARCHIVE_PER_BOND,
-    _prune_archive_games,
+    BOND_ARCHIVE_TOP_MAX,
     archive_rows,
     merge_bond_archive,
     merge_rows_with_archive,
@@ -36,6 +35,16 @@ def row(uid="111", name="测试账号", games=()):
     return {"uid": uid, "name": name, "avatar": "", "owner": "", "games": list(games)}
 
 
+def archive_layers(archive, bond="叙拉古"):
+    return sorted(
+        b["layer"]
+        for bucket in archive.values()
+        for g in bucket.get("games") or []
+        for b in g["bonds"]
+        if b["name"] == bond
+    )
+
+
 def test_merge_dedupes_same_game():
     archive = {}
     added = merge_bond_archive(archive, [row(games=[game(100, 86)])])
@@ -45,16 +54,25 @@ def test_merge_dedupes_same_game():
     assert len(archive["111"]["games"]) == 1
 
 
-def test_prune_keeps_only_top_layers_per_bond():
+def test_default_top_is_50():
+    assert BOND_ARCHIVE_PER_BOND == 50
+    assert BOND_ARCHIVE_TOP_MAX == 50
+    archive = {}
+    games = [game(1000 + i, i + 1) for i in range(80)]
+    merge_bond_archive(archive, [row(games=games)])
+    layers = archive_layers(archive)
+    # 80 局同盟约里只留层数最高的前 50 局
+    assert len(layers) == 50
+    assert set(layers) == set(range(31, 81))
+
+
+def test_per_bond_is_configurable():
     archive = {}
     games = [game(1000 + i, i + 1) for i in range(20)]
-    merge_bond_archive(archive, [row(games=games)])
-    layers = sorted(
-        b["layer"] for g in archive["111"]["games"] for b in g["bonds"] if b["name"] == "叙拉古"
-    )
-    assert len(layers) == BOND_ARCHIVE_PER_BOND
-    # 20 局里只留层数最高的 BOND_ARCHIVE_PER_BOND 局
-    assert set(layers) == set(range(21 - BOND_ARCHIVE_PER_BOND, 21))
+    merge_bond_archive(archive, [row(games=games)], per_bond=10)
+    layers = archive_layers(archive)
+    assert len(layers) == 10
+    assert set(layers) == set(range(11, 21))
 
 
 def test_archive_survives_when_game_leaves_100_window():
@@ -80,47 +98,64 @@ def test_archive_rows_keep_display_fields():
     assert rows[0]["name"] == "某人#1234"
     assert rows[0].get("archived") is True
 
-def test_cap_never_drops_a_cold_bond_head():
-    """cap 是总条数上限，不能因为某局打得早就把它的高分挤掉。"""
-    # 25 个盟约最近各刷出 5 局高分，把容量塞满
-    hot = ["不屈", "乌萨斯", "伊比利亚", "助力", "卡西米尔", "叙拉古", "坚守", "奇迹",
-           "奥术", "投资人", "炎", "独行", "突袭", "精准", "绝技", "维多利亚", "聚合",
-           "莱塔尼亚", "萨尔贡", "调和", "谢拉格", "迅捷", "远见", "阿戈尔", "协防干员"]
-    games = []
-    for index, bond in enumerate(hot):
-        games.extend(game(50_000 + index * 100 + k, 500 + k, bond=bond) for k in range(5))
-    # 灵巧只在很早以前打出过成绩，这 5 局全是老时间戳
-    games.extend(game(1 + k, 300 + k, bond="灵巧") for k in range(5))
 
-    kept = {g["ts"] for g in _prune_archive_games(games)}
-    assert {1, 2, 3, 4, 5} <= kept, "老盟约的头部局不能被时间截断砍掉"
-    assert len(kept) <= BOND_ARCHIVE_MAX_GAMES
-
-
-def test_cap_only_bites_when_heads_alone_exceed_it():
-    """只有「各盟约头部并集」就超限时才截断，而且要保多盟约头部的高分局。"""
-    # 40 个虚构盟约 × 5 局 = 200 局头部；显式把 cap 压在 130 来验证兜底截断
-    games = []
-    for index in range(40):
-        for k in range(5):
-            games.append(game(10_000 + index * 100 + k, 100 + k, bond=f"测试盟约{index}"))
-    kept = _prune_archive_games(games, cap=130)
-    assert len(kept) == 130
-
-    # 一局同时是多个盟约的头部时，比只占一个盟约的单局更该留下
-    mixed = [game(999, 900, bond="灵巧", others=("精准", "奥术"))]
-    mixed.extend(
-        game(10_000 + i, 100, bond=f"测试盟约{i}") for i in range(40)
+def test_global_top50_across_roles():
+    """前 50 是跨角色的全榜前 50，不是每个角色各自保留。"""
+    archive = {}
+    games_a = [game(1000 + i, 100 - i, bond="炎") for i in range(40)]  # 层 100..61
+    games_b = [game(2000 + i, 50 - i, bond="炎") for i in range(40)]   # 层 50..11
+    merge_bond_archive(
+        archive,
+        [row(uid="111", games=games_a), row(uid="222", games=games_b)],
     )
-    kept_mixed = _prune_archive_games(mixed, cap=130)
-    assert 999 in {g["ts"] for g in kept_mixed}, "多盟约头部的高分局不能被挤掉"
+    layers = archive_layers(archive, bond="炎")
+    assert len(layers) == 50
+    # 甲角色 40 局全部在前 50；乙角色只留最高的 10 局（50..41）
+    assert set(layers) == set(range(61, 101)) | set(range(41, 51))
 
-    # 不传 cap 时，容量自动按「盟约数 × 每盟约保留数」放大，一局都不用砍
-    assert len(_prune_archive_games(games)) == 200
+
+def test_bond_entry_below_top50_removed_but_other_bond_kept():
+    """某局里某个盟约掉出该盟约榜前 50 -> 删掉那条盟约记录；另一个盟约还在榜上就保留。"""
+    archive = {}
+    star = game(500, 5, bond="叙拉古")
+    star["bonds"].append({"name": "炎", "icon": "", "layer": 900})
+    # 55 局层数更高的叙拉古局 -> star 的 5 层排不进去
+    others = [game(1000 + i, 6 + i, bond="叙拉古") for i in range(55)]
+    merge_bond_archive(
+        archive,
+        [row(uid="111", games=others), row(uid="222", games=[star])],
+    )
+    kept = archive["222"]["games"]
+    assert len(kept) == 1
+    assert [b["name"] for b in kept[0]["bonds"]] == ["炎"]
+    # 叙拉古榜前 50 都在，且没有 uid 222 的那条记录
+    assert len(archive_layers(archive, "叙拉古")) == 50
+    assert all(
+        b["name"] != "叙拉古" for g in archive["222"]["games"] for b in g["bonds"]
+    )
+    assert archive_layers(archive, "炎") == [900]
+
+
+def test_dirty_archive_entries_are_dropped_on_merge():
+    """旧归档里的独立模拟/非终极/无模式条目在合并时直接清掉，不保存。"""
+    single = game(1, 999)
+    single["modeType"] = "SINGLE"
+    normal = game(2, 500)
+    normal["modeDifficulty"] = "NORMAL"
+    legacy = game(3, 400)
+    legacy.pop("modeType")
+    legacy.pop("modeDifficulty")
+    archive = {"111": {"name": "旧", "games": [single, normal, legacy]}}
+    multi = game(900, 300)
+    merge_bond_archive(archive, [row(games=[multi])])
+    kept = archive["111"]["games"]
+    assert [g["ts"] for g in kept] == [900]
+    assert kept[0]["modeType"] == "MULTI"
+    assert kept[0]["modeDifficulty"] == "ABYSS"
 
 
 def test_lost_games_are_not_archived():
-    """输掉的局没有比较意义，不进归档。"""
+    """输掉的局没有比较意义，不进归档；但它在榜上占排名。"""
     lost = game(100, 300)
     lost["success"] = False
     won = game(200, 280)
@@ -167,20 +202,36 @@ def test_legacy_archive_without_mode_is_dropped():
     assert ts == {800}
 
 
-def test_per_bond_config_keeps_more_games():
-    """每盟约保留数可配置：调大后头部跟着变多，箱子总容量同步放大。"""
-    games = [game(1_000 + i, i + 1) for i in range(20)]
-    ten = _prune_archive_games(games, per_bond=10)
-    layers = sorted(
-        b["layer"] for g in ten for b in g["bonds"] if b["name"] == "叙拉古"
-    )
-    assert len(layers) == 10
-    assert set(layers) == set(range(11, 21))
-    # 默认值就是 10：不传参数时也按 10 局保留
-    default_layers = [
-        b["layer"] for g in _prune_archive_games(games) for b in g["bonds"] if b["name"] == "叙拉古"
-    ]
-    assert len(default_layers) == 10
+def test_live_rows_rank_against_archived_records():
+    """归档老局要和缓存里全部对局（含输局）一起排名；掉出前 50 的老局被删。"""
+    archive = {}
+    merge_bond_archive(archive, [row(games=[game(10, 100)])])
+    assert archive_layers(archive) == [100]
+    live = []
+    for i in range(50):
+        g = game(1000 + i, 101 + i, bond="叙拉古")
+        if i % 2 == 0:
+            g["success"] = False  # 输局照样上盟约榜、占前 50 名额
+        live.append(g)
+    merge_bond_archive(archive, [row(uid="222", games=live)])
+    layers = archive_layers(archive)
+    assert 100 not in layers, "100 层被 50 局更高的对局挤出前 50，归档里应删掉"
+    assert layers == sorted(101 + i for i in range(1, 50, 2))  # 只有赢局进归档
+
+
+def test_prune_removes_whole_game_when_all_bonds_drop_out():
+    """一局的所有盟约都掉出各自前 N -> 整局删除，不留空壳。"""
+    archive = {}
+    old = game(50, 1, bond="叙拉古")
+    old["bonds"].append({"name": "炎", "icon": "", "layer": 1})
+    # 两个盟约各来 50 局更高层的
+    pool = []
+    for i in range(50):
+        g1 = game(500 + i, 100 + i, bond="叙拉古")
+        g2 = game(2000 + i, 200 + i, bond="炎")
+        pool.extend([g1, g2])
+    merge_bond_archive(archive, [row(uid="111", games=pool), row(uid="222", games=[old])])
+    assert "222" not in archive
 
 
 def test_bond_rank_template_marks_archived_rows():

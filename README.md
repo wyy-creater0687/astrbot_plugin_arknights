@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.20-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.21-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -417,6 +417,14 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.21 (2026-12-24)
+
+- 🗃 **盟约归档裁剪规则改写**：归档只保留**该盟约榜前 50 名**的盟约记录（层数降序、同层数新的在前；排名按「全部缓存角色的逐局数据 ∪ 归档」计算，与榜单一致）。
+  - 某局里某个盟约掉出该盟约榜前 50 → 把这条盟约记录从归档里删掉；一局的所有盟约都掉出去 → 整局删除
+  - 旧归档里不是「多人终极 + 通关」的条目（独立模拟 / 其它难度 / 无模式字段的旧数据）在合并时直接清掉，不再保留
+  - `bond_archive_per_bond` 默认与上限都改为 50（与榜单上限 `BOND_RANK_MAX` 一致）；每次采集都会按最新全量缓存重算前 50，即使没有新增也会保存裁剪结果
+- 🧹 现有归档已按新规则清理并备份原文件
 
 ### 1.1.20 (2026-12-23)
 

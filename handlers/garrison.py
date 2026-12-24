@@ -34,6 +34,8 @@ from ..core.garrison import _only_difficulty
 from ..core.garrison import ULTIMATE_DIFFICULTY
 from ..core.garrison import ULTIMATE_MODE
 from ..core.garrison import archive_bond_maxima
+from ..core.garrison import BOND_ARCHIVE_PER_BOND
+from ..core.garrison import BOND_ARCHIVE_TOP_MAX
 from ..core.garrison import merge_bond_archive
 from ..core.garrison import merge_rows_with_archive
 from ..core.garrison import is_own_command_name
@@ -434,14 +436,18 @@ class GarrisonMixin:
         # 之后盟约榜仍然能看到它。
         try:
             archive = self._load_bond_archive()
-            # 每个盟约保留几局由配置决定；1~20 之外的值夹回合法区间。
-            per_bond = int(self.config.get("bond_archive_per_bond", 10) or 10)
-            per_bond = max(1, min(per_bond, 20))
-            added = merge_bond_archive(
-                archive, list(rows.values()), per_bond=per_bond
+            # 归档只留各盟约榜前 N 名（默认 50、上限 50，与榜单 BOND_RANK_MAX 一致）；
+            # 用全量缓存行（merged）参与排名，才能和榜单看到的前 N 名一致。
+            per_bond = int(
+                self.config.get("bond_archive_per_bond", BOND_ARCHIVE_PER_BOND)
+                or BOND_ARCHIVE_PER_BOND
             )
-            if added:
-                self._save_bond_archive(archive)
+            per_bond = max(1, min(per_bond, BOND_ARCHIVE_TOP_MAX))
+            added = merge_bond_archive(
+                archive, list(merged.values()), per_bond=per_bond
+            )
+            # 即使没有新增局，裁剪也可能删掉掉出前 N 的旧记录，所以总是保存。
+            self._save_bond_archive(archive)
         except Exception:  # noqa: BLE001 - 归档失败不影响本次查询
             logger.warning("Failed to update garrison bond archive", exc_info=True)
         ordered = sorted(

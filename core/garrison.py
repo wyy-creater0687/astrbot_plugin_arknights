@@ -1353,14 +1353,19 @@ def rank_due_uids(
 
 # ── 盟约榜历史归档 ────────────────────────────────────────────────────────
 # 森空岛只回最近 100 局，打出高分的那局被挤出窗口后就会从盟约榜上消失。
-# 这里把每次采集到的逐局盟约按 uid 归档，每个盟约只留最高的几局，
-# 让「曾经上榜」的记录长期留在榜上。
-# 只收「终极模拟 + 通关」的局：输掉的局层数不可比，非终极难度也不参与排名。
-BOND_ARCHIVE_PER_BOND = 10
-# 总条数下限：26 个盟约 × 每盟约 10 局 = 260。实际容量按「当前出现的盟约数 ×
-# 每盟约保留数」自动放大（见 _prune_archive_games），保证头部永远装得下。
-BOND_ARCHIVE_MAX_GAMES = 260
-BOND_ARCHIVE_VERSION = 1
+# 这里把每次采集到的逐局盟约按 uid 归档，让「曾经上榜」的记录长期留在榜上。
+#
+# 口径（2026-12-24 起）：
+# * 只收「多人终极（MULTI + ABYSS）+ 通关」的局：输局、独立模拟和其它难度的局
+#   不进归档，旧归档里这类条目也会被清掉。
+# * 归档只保留「该盟约榜前 N 名」的盟约记录（N = bond_archive_per_bond，默认 50，
+#   与榜单上限 BOND_RANK_MAX 一致）：层数降序、同层数新的在前。某局里某个盟约
+#   掉出该盟约榜前 N，就把这条盟约记录从归档里删掉；一局的所有盟约都掉出去，
+#   整局删除。
+# * 排名用「全部缓存角色的逐局数据 ∪ 归档」一起算，和榜单看到的前 N 名一致。
+BOND_ARCHIVE_PER_BOND = 50
+BOND_ARCHIVE_TOP_MAX = 50
+BOND_ARCHIVE_VERSION = 2
 
 
 def _bond_layer_of(game: dict[str, Any], bond_name: str) -> int:
@@ -1370,53 +1375,103 @@ def _bond_layer_of(game: dict[str, Any], bond_name: str) -> int:
     return 0
 
 
-def _prune_archive_games(
-    games: list[dict[str, Any]],
-    per_bond: int = BOND_ARCHIVE_PER_BOND,
-    cap: int | None = None,
-) -> list[dict[str, Any]]:
-    """每个盟约保层数最高的 per_bond 局，整体不超过 cap 局。
+def _is_archivable_game(game: dict[str, Any]) -> bool:
+    """归档资格：多人终极 + 通关 + 至少一条层数 > 0 的盟约。"""
+    if str(game.get("modeType") or "") != ULTIMATE_MODE:
+        return False
+    if str(game.get("modeDifficulty") or "") != ULTIMATE_DIFFICULTY:
+        return False
+    if game.get("success") is not True:
+        return False
+    return any(int(bond.get("layer") or 0) > 0 for bond in game.get("bonds") or [])
 
-    ``cap`` 只限制总条数；只要并集没超限就一局都不砍，超限也优先保「多盟约
-    头部 + 高总分」的局，绝不按时间先砍老局。
+
+def _is_rankable_game(game: dict[str, Any]) -> bool:
+    """能上盟约榜的局：多人终极（输赢都上，有层数就参与排名）。"""
+    return (
+        str(game.get("modeType") or "") == ULTIMATE_MODE
+        and str(game.get("modeDifficulty") or "") == ULTIMATE_DIFFICULTY
+        and any(int(bond.get("layer") or 0) > 0 for bond in game.get("bonds") or [])
+    )
+
+
+def _prune_archive_to_top(
+    archive: dict[str, Any],
+    live_rows: list[dict[str, Any]] | None = None,
+    top_n: int = BOND_ARCHIVE_PER_BOND,
+) -> int:
+    """按「各盟约榜前 top_n 名」裁剪归档（就地修改），返回删掉的记录条数。
+
+    对局池 = ``live_rows`` 里每一局可上盟约榜的局（多人终极，输赢都算）∪ 归档里
+    的有效局，同 ``(uid, ts)`` 去重。每个盟约各自按「层数降序、同层数新的在前、
+    再按 uid」排出前 ``top_n`` 名；归档里任何一条不在对应盟约前 ``top_n`` 的盟约
+    记录都被删掉，一局的盟约记录全被删光就把这局删掉。非多人终极 / 非 ABYSS /
+    非通关的归档条目也在这里一并清理。
     """
-    names = {
-        str(bond.get("name") or "")
-        for game in games
-        for bond in (game.get("bonds") or [])
-        if bond.get("name")
-    }
-    if cap is None:
-        # 箱子大小跟着规则走：有多少个盟约，就至少给「每个盟约 per_bond 局」留位。
-        cap = max(BOND_ARCHIVE_MAX_GAMES, len(names) * max(1, per_bond))
-    keep: dict[int, dict[str, Any]] = {}
-    # 每个盟约自己层数最高的 per_bond 局，这就是要永久保留的集合。
-    # 其中可能有时间很老的局——那正是归档存在的理由，不能按时间砍。
-    for name in names:
-        ranked = sorted(
-            (game for game in games if _bond_layer_of(game, name) > 0),
-            key=lambda game: _bond_layer_of(game, name),
-            reverse=True,
-        )[:per_bond]
-        for game in ranked:
-            keep[int(game.get("ts") or 0)] = game
+    limit = max(1, int(top_n or BOND_ARCHIVE_PER_BOND))
+    # 1) 对局池
+    pool: dict[tuple[str, int], dict[str, Any]] = {}
+    for row in live_rows or []:
+        uid = str(row.get("uid") or "")
+        if not uid:
+            continue
+        for game in row.get("games") or []:
+            ts = int(game.get("ts") or 0)
+            if ts and _is_rankable_game(game):
+                pool[(uid, ts)] = game
+    for uid, bucket in (archive or {}).items():
+        if not isinstance(bucket, dict):
+            continue
+        for game in bucket.get("games") or []:
+            ts = int(game.get("ts") or 0)
+            if ts and _is_archivable_game(game):
+                pool[(str(uid), ts)] = game
 
-    if len(keep) <= cap:
-        return sorted(keep.values(), key=lambda game: -int(game.get("ts") or 0))
+    # 2) 每个盟约各自排前 limit 名
+    ranked: dict[str, list[tuple[int, int, str]]] = {}
+    for (uid, ts), game in pool.items():
+        for bond in game.get("bonds") or []:
+            name = str(bond.get("name") or "")
+            layer = _safe_int(bond.get("layer"))
+            if name and layer > 0:
+                ranked.setdefault(name, []).append((-layer, -ts, uid))
+    keep: dict[str, set[tuple[str, int]]] = {}
+    for name, entries in ranked.items():
+        entries.sort()
+        keep[name] = {(uid, -neg_ts) for _neg_layer, neg_ts, uid in entries[:limit]}
 
-    # 只有「光头部并集就超过 cap」时才会走到这里（盟约数 × per_bond 变大）。
-    # 按「同时是几个盟约的头部、层数多高」排序保 cap 条，尽量少丢分，
-    # 而不是按时间砍——时间新的局不一定分高。
-    def weight(game: dict[str, Any]) -> tuple[int, int]:
-        layers = [
-            int(bond.get("layer") or 0)
-            for bond in (game.get("bonds") or [])
-            if int(bond.get("layer") or 0) > 0
-        ]
-        return len(layers), sum(layers)
-
-    top = sorted(keep.values(), key=weight, reverse=True)[:cap]
-    return sorted(top, key=lambda game: -int(game.get("ts") or 0))
+    # 3) 裁剪归档：只留仍在对应盟约前 limit 名的盟约记录
+    removed = 0
+    for uid in list((archive or {}).keys()):
+        bucket = archive.get(uid)
+        if not isinstance(bucket, dict):
+            removed += 1
+            continue
+        kept_games: list[dict[str, Any]] = []
+        for game in bucket.get("games") or []:
+            if not _is_archivable_game(game):
+                removed += 1
+                continue
+            ts = int(game.get("ts") or 0)
+            bonds = game.get("bonds") or []
+            kept_bonds = [
+                bond
+                for bond in bonds
+                if int(bond.get("layer") or 0) > 0
+                and (str(uid), ts) in keep.get(str(bond.get("name") or ""), set())
+            ]
+            if len(kept_bonds) != len(bonds):
+                removed += max(1, len(bonds) - len(kept_bonds))
+            if kept_bonds:
+                if len(kept_bonds) != len(bonds):
+                    game = dict(game)
+                    game["bonds"] = kept_bonds
+                kept_games.append(game)
+        if kept_games:
+            bucket["games"] = kept_games
+        else:
+            del archive[uid]
+    return removed
 
 
 def merge_bond_archive(
@@ -1425,11 +1480,18 @@ def merge_bond_archive(
     *,
     per_bond: int = BOND_ARCHIVE_PER_BOND,
 ) -> int:
-    """把本次采集的逐局盟约并进归档，返回新增局数。
+    """把本次采集的逐局盟约并进归档，并按各盟约榜前 N 名裁剪，返回新增局数。
+
+    只收多人终极（``MULTI + ABYSS``）且通关的局；独立模拟、其它难度、输局、
+    旧归档里没有模式字段的局一律不进归档（已有脏数据会被清掉）。合并后按
+    「缓存里全部角色的逐局数据 ∪ 归档」重排各盟约榜，榜单前 ``per_bond`` 名
+    之外的归档记录直接删除。
 
     Args:
         archive: 归档数据，会被就地修改；键是 uid。
-        rows: ``garrison_rank`` 形状的行，每行带 ``games`` 明细。
+        rows: ``garrison_rank`` 形状的行，每行带 ``games`` 明细（传全量缓存行，
+            排名才等于榜单；只传本次刷新的行也行，但旧行要已在归档里）。
+        per_bond: 每个盟约榜保留前多少名（默认 50）。
 
     Returns:
         新归档进去的局数（已存在的同 ts 不重复计入）。
@@ -1446,30 +1508,16 @@ def merge_bond_archive(
         bucket["avatar"] = str(row.get("avatar") or bucket.get("avatar") or "")
         bucket["owner"] = str(row.get("owner") or bucket.get("owner") or "")
         games = bucket.setdefault("games", [])
-        # 旧归档没存模式：无法验证是否多人终极的一律清掉（只认 MULTI + ABYSS）。
-        games = [
-            game
-            for game in games
-            if str(game.get("modeType") or "") == ULTIMATE_MODE
-            and str(game.get("modeDifficulty") or ULTIMATE_DIFFICULTY)
-            == ULTIMATE_DIFFICULTY
-        ]
+        # 清掉旧归档里不是多人终极的局（独立模拟 / 其它难度 / 无模式字段的旧数据）
+        games = [game for game in games if _is_archivable_game(game)]
         bucket["games"] = games
         seen = {int(game.get("ts") or 0) for game in games}
         for game in row.get("games") or []:
             ts = int(game.get("ts") or 0)
             if not ts or ts in seen:
                 continue
-            # 只收通关的终极模拟局：输掉的局层数没有比较意义，非终极难度也不进榜。
-            if game.get("success") is not True:
-                continue
-            tier = str(game.get("modeDifficulty") or game.get("difficulty") or "")
-            if tier and tier != ULTIMATE_DIFFICULTY:
-                continue
-            # 只收多人（联合模拟）终极：独立模拟的规程等级在接口里也带 ABYSS 难度码。
-            if str(game.get("modeType") or "") != ULTIMATE_MODE:
-                continue
-            if not any(int(bond.get("layer") or 0) > 0 for bond in game.get("bonds") or []):
+            # 只收通关的多人终极局：输局、独立模拟、其它难度都不进榜。
+            if not _is_archivable_game(game):
                 continue
             games.append(
                 {
@@ -1488,7 +1536,7 @@ def merge_bond_archive(
             )
             seen.add(ts)
             added += 1
-        bucket["games"] = _prune_archive_games(games, per_bond=per_bond)
+    _prune_archive_to_top(archive, rows, per_bond)
     return added
 
 
