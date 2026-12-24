@@ -1358,11 +1358,13 @@ def rank_due_uids(
 # 口径（2026-12-24 起）：
 # * 只收「多人终极（MULTI + ABYSS）+ 通关」的局：输局、独立模拟和其它难度的局
 #   不进归档，旧归档里这类条目也会被清掉。
-# * 归档只保留「该盟约榜前 N 名」的盟约记录（N = bond_archive_per_bond，默认 50，
-#   与榜单上限 BOND_RANK_MAX 一致）：层数降序、同层数新的在前。某局里某个盟约
-#   掉出该盟约榜前 N，就把这条盟约记录从归档里删掉；一局的所有盟约都掉出去，
-#   整局删除。
-# * 排名用「全部缓存角色的逐局数据 ∪ 归档」一起算，和榜单看到的前 N 名一致。
+# * 归档保留两类盟约记录（N = bond_archive_per_bond，默认 50）：
+#   1) 「该盟约榜前 N 名」：层数降序、同层数新的在前（和榜单上限 BOND_RANK_MAX 一致）；
+#   2) 「每个角色在该盟约上的自身最高」：即使掉出全榜前 N 也要留着，
+#      卫戍便签的「常用盟约 · 最高」要读归档算历史最高（超过 100 局窗口时打 *）。
+#   其余盟约记录删除；一局的所有盟约记录都被删光，就把整局删掉。
+# * 排名用「全部缓存角色的逐局数据 ∪ 归档」一起算，和榜单看到的前 N 名一致；
+#   自身最高只算能归档的局（多人终极 + 通关），同层数取更新的那局。
 BOND_ARCHIVE_PER_BOND = 50
 BOND_ARCHIVE_TOP_MAX = 50
 BOND_ARCHIVE_VERSION = 2
@@ -1400,12 +1402,16 @@ def _prune_archive_to_top(
     live_rows: list[dict[str, Any]] | None = None,
     top_n: int = BOND_ARCHIVE_PER_BOND,
 ) -> int:
-    """按「各盟约榜前 top_n 名」裁剪归档（就地修改），返回删掉的记录条数。
+    """按「各盟约榜前 top_n 名 ∪ 每个角色自身最高」裁剪归档（就地修改），返回删掉的记录条数。
 
     对局池 = ``live_rows`` 里每一局可上盟约榜的局（多人终极，输赢都算）∪ 归档里
-    的有效局，同 ``(uid, ts)`` 去重。每个盟约各自按「层数降序、同层数新的在前、
-    再按 uid」排出前 ``top_n`` 名；归档里任何一条不在对应盟约前 ``top_n`` 的盟约
-    记录都被删掉，一局的盟约记录全被删光就把这局删掉。非多人终极 / 非 ABYSS /
+    的有效局，同 ``(uid, ts)`` 去重。每个盟约保留：
+
+    * 全榜前 ``top_n`` 名（层数降序、同层数新的在前、再按 uid）；
+    * 每个角色在该盟约的自身最高局（只算可归档局：多人终极 + 通关；同层数取更新的），
+      即使它不在全榜前 ``top_n``——卫戍便签的历史最高要用。
+
+    其余盟约记录删掉；一局的盟约记录全被删光就把整局删掉。非多人终极 / 非 ABYSS /
     非通关的归档条目也在这里一并清理。
     """
     limit = max(1, int(top_n or BOND_ARCHIVE_PER_BOND))
@@ -1427,18 +1433,30 @@ def _prune_archive_to_top(
             if ts and _is_archivable_game(game):
                 pool[(str(uid), ts)] = game
 
-    # 2) 每个盟约各自排前 limit 名
+    # 2) 每个盟约各自排前 limit 名；并记录每个角色在该盟约的自身最高（可归档局）
     ranked: dict[str, list[tuple[int, int, str]]] = {}
+    personal: dict[str, dict[str, tuple[int, int]]] = {}
     for (uid, ts), game in pool.items():
+        archivable = _is_archivable_game(game)
         for bond in game.get("bonds") or []:
             name = str(bond.get("name") or "")
             layer = _safe_int(bond.get("layer"))
-            if name and layer > 0:
-                ranked.setdefault(name, []).append((-layer, -ts, uid))
+            if not name or layer <= 0:
+                continue
+            ranked.setdefault(name, []).append((-layer, -ts, uid))
+            if archivable:
+                key = (-layer, -ts)
+                cur = personal.setdefault(name, {}).get(uid)
+                if cur is None or key < cur:
+                    personal[name][uid] = key
     keep: dict[str, set[tuple[str, int]]] = {}
     for name, entries in ranked.items():
         entries.sort()
-        keep[name] = {(uid, -neg_ts) for _neg_layer, neg_ts, uid in entries[:limit]}
+        kept = {(uid, -neg_ts) for _neg_layer, neg_ts, uid in entries[:limit]}
+        # 每个角色在该盟约上的自身最高也留着（卫戍便签要拿它算历史最高）
+        for uid, (_neg_layer, neg_ts) in personal.get(name, {}).items():
+            kept.add((uid, -neg_ts))
+        keep[name] = kept
 
     # 3) 裁剪归档：只留仍在对应盟约前 limit 名的盟约记录
     removed = 0
@@ -1484,8 +1502,8 @@ def merge_bond_archive(
 
     只收多人终极（``MULTI + ABYSS``）且通关的局；独立模拟、其它难度、输局、
     旧归档里没有模式字段的局一律不进归档（已有脏数据会被清掉）。合并后按
-    「缓存里全部角色的逐局数据 ∪ 归档」重排各盟约榜，榜单前 ``per_bond`` 名
-    之外的归档记录直接删除。
+    「缓存里全部角色的逐局数据 ∪ 归档」重排各盟约榜：保留榜单前 ``per_bond`` 名，
+    以及每个角色在每个盟约上的自身最高局（卫戍便签要用），其余归档记录删除。
 
     Args:
         archive: 归档数据，会被就地修改；键是 uid。

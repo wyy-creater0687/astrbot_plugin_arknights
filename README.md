@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.21-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.22-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -417,6 +417,14 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.22 (2026-12-24)
+
+- 🗃 **归档再加一条保留规则：每个角色在某盟约上的「自身最高」也留着**（即使不在全榜前 50），卫戍便签的「常用盟约 · 最高」要用它算超过 100 局窗口的历史最高（打 `*` 的那个值）
+  - 自身最高只算可归档的局（多人终极 + 通关）；同层数取更新的那局；**出了更高的自身最高后，旧的（当前不在前 50 时）会自动删掉**
+  - 与盟约榜不冲突：榜只展示前 50（默认 10 条、上限 50），自身最高记录排在 50 名开外，只供便签算历史最高；已用线上数据核对 22 个盟约的榜前 50 与全量对局池前 50 完全一致
+  - 其余规则不变：全榜前 50 保留、独立模拟 / 其它难度 / 无模式旧数据清掉
+- 🧹 已用 v1.1.21 清理前的备份 + 当前缓存重算归档，把之前被删掉的「自身最高」补回来
 
 ### 1.1.21 (2026-12-24)
 
