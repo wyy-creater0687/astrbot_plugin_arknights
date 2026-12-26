@@ -874,6 +874,27 @@ def normalize_bond_entry(bond: dict[str, Any]) -> dict[str, Any]:
     return shaped
 
 
+def game_full_bonds(game: dict[str, Any]) -> list[dict[str, Any]]:
+    """展示用：这一局原本的全部盟约（含未上榜的副盟约）。
+
+    归档裁剪后的 ``bonds`` 只保留上榜盟约；旧归档用 ``full_bonds`` 保存
+    原局完整盟约列表，带 ``detail`` 快照的局从 ``detail.bonds`` 取。
+    排名仍只认 ``bonds``，展示（排行榜副盟约、旧归档单局卡）用本函数。
+    """
+    if not isinstance(game, dict):
+        return []
+    full = game.get("full_bonds")
+    if isinstance(full, list) and full:
+        return full
+    detail = game.get("detail")
+    if isinstance(detail, dict):
+        detail_bonds = detail.get("bonds")
+        if isinstance(detail_bonds, list) and detail_bonds:
+            return detail_bonds
+    bonds = game.get("bonds")
+    return bonds if isinstance(bonds, list) else []
+
+
 def _bond_sort_key(bond: dict[str, Any]) -> tuple[int, int]:
     """Order bonds: stacked layers first (high→low), then 绝技 level, then zero."""
     kind = str(bond.get("kind") or "layer")

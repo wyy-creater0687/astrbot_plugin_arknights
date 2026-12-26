@@ -31,6 +31,7 @@ from ..core.garrison import current_streak
 from ..core.garrison import current_loss_streak
 from ..core.garrison import advance_loss_streak
 from ..core.garrison import game_bond_rows
+from ..core.garrison import game_full_bonds
 from ..core.garrison import bond_display_text
 from ..core.garrison import NON_STACK_BOND_NAMES
 from ..core.garrison import SUNT_BOND_NAME
@@ -1509,8 +1510,7 @@ class GarrisonMixin:
             legacy_bonds = []
             # 旧归档的 bonds 可能只剩「上榜的那个盟约」；优先用 full_bonds 展示
             # 这一局原本的全部盟约（副盟约）。
-            legacy_source = game.get("full_bonds") or game.get("bonds") or []
-            for entry in legacy_source:
+            for entry in game_full_bonds(game):
                 shaped = dict(normalize_bond_entry(entry))
                 shaped["activate"] = True
                 legacy_bonds.append(shaped)
@@ -1969,7 +1969,7 @@ class GarrisonMixin:
                     continue
                 bonds = [
                     normalize_bond_entry(entry)
-                    for entry in (game.get("bonds") or [])
+                    for entry in game_full_bonds(game)
                 ]
                 for entry in bonds:
                     name = str(entry.get("name") or "")
@@ -2006,7 +2006,7 @@ class GarrisonMixin:
             # 该局除目标盟约外的全部盟约，按层数降序，不做截断。
             others = [
                 normalize_bond_entry(bond_row)
-                for bond_row in (game.get("bonds") or [])
+                for bond_row in game_full_bonds(game)
                 if bond_row.get("name") != bond
             ]
             owner_text, owner_is_qq = self._owner_label(

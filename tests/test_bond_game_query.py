@@ -12,6 +12,7 @@ from core.garrison import (  # noqa: E402
     chinese_number,
     extract_mention_ids,
     game_bond_rows,
+    game_full_bonds,
     merge_bond_archive,
     merge_rows_with_archive,
     parse_bond_command,
@@ -487,3 +488,11 @@ def test_archive_prune_preserves_full_bonds_for_legacy_cards():
     assert [b["name"] for b in kept["bonds"]] == ["伊比利亚"]
     assert [b["name"] for b in kept["full_bonds"]] == ["伊比利亚", "灵巧"]
     assert [b["layer"] for b in kept["full_bonds"]] == [823, 263]
+
+
+def test_game_full_bonds_for_display_includes_secondary_bonds():
+    """排行榜/单局卡展示取全部盟约：优先 full_bonds，其次 detail.bonds，最后 bonds。"""
+    full = [{"name": "伊比利亚", "layer": 823}, {"name": "灵巧", "layer": 263}]
+    assert [b["name"] for b in game_full_bonds({"bonds": [full[0]], "full_bonds": full})] == ["伊比利亚", "灵巧"]
+    assert [b["name"] for b in game_full_bonds({"bonds": [full[0]], "detail": {"bonds": full}})] == ["伊比利亚", "灵巧"]
+    assert [b["name"] for b in game_full_bonds({"bonds": full})] == ["伊比利亚", "灵巧"]
