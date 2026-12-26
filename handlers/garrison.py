@@ -20,6 +20,7 @@ from ..core.garrison import GarrisonError
 from ..core.garrison import MAX_HISTORY
 from ..core.garrison import build_context
 from ..core.garrison import build_maps
+from ..core.garrison import difficulty_label
 from ..core.garrison import build_note_context as build_garrison_note_context
 from ..core.garrison import advance_streak
 from ..core.garrison import winrate_rows
@@ -43,14 +44,21 @@ from ..core.garrison import BOND_ARCHIVE_TOP_MAX
 from ..core.garrison import merge_bond_archive
 from ..core.garrison import merge_rows_with_archive
 from ..core.garrison import is_own_command_name
+from ..core.garrison import extract_mention_ids
+from ..core.garrison import mode_label
+from ..core.garrison import parse_bond_query
+from ..core.garrison import player_bond_games
+from ..core.garrison import strip_mention_markup
 from ..core.skland import SklandError
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 from astrbot.api.event import filter
+from astrbot.api.message_components import At
 from astrbot.api.message_components import Image
 from astrbot.api.message_components import Node
 from astrbot.api.message_components import Nodes
 from astrbot.api.message_components import Plain
+from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 from datetime import datetime
 from pathlib import Path
@@ -59,6 +67,7 @@ import asyncio
 import json
 import random
 import re
+import sqlite3
 import time
 
 
@@ -1079,6 +1088,466 @@ class GarrisonMixin:
             yield item
 
     @filter.regex(
+        re.compile(
+            r"(?:盟约|排行榜|排行|榜)\s*$"
+            r"|(?:第\s*)?(?:\d+|[零〇一二两三四五六七八九十百]+)\s*(?:名次|名|位)?\s*$"
+        )
+    )
+    async def show_garrison_bond_game(self, event: AstrMessageEvent):
+        """单人单局战绩：@某人 + 盟约 + 名次，输出类似卫戍战绩的单局卡。
+
+        支持「炎 第一」「炎 一」「炎盟约 1」「炎榜 第一名」「ark炎榜 1」等写法；
+        名次按该盟约在该局里的层数从高到低排（同层按时间由近到远），实时 100 局
+        与历史归档一起参与排序。@ 的对象通过 At 组件、QQ 官方原生 mentions
+        或正文里的 ``<@openid>`` 标记识别（企业机器人必须 @ 机器人才能触发，
+        @ 别人时 botpy 不会生成 At 组件，这里直接读原始 mentions 兜底）。
+        """
+        if not getattr(event, "is_at_or_wake_command", False):
+            return
+        raw_text = (
+            event.get_message_str() if hasattr(event, "get_message_str") else ""
+        ) or ""
+        targets, cleaned = await self._bond_query_targets(event, raw_text)
+        if not targets:
+            return
+        known = set(self._load_garrison_bonds())
+        query = parse_bond_query(cleaned, known)
+        if query is None:
+            return
+        bond = str(query["bond"])
+        rank = query.get("rank")
+        if rank is None:
+            # 「@某人 炎榜」「@某人 炎盟约」没有写名次时默认看第一名（最高一局）；
+            # 只有裸盟约名（连「盟约/榜」都没写）才要求必须写名次。
+            if not query.get("suffix"):
+                return
+            rank = 1
+        rank = int(rank)
+        if rank < 1:
+            return
+        logger.debug(
+            "[盟约战绩] targets=%r cleaned=%r query=%r", targets, cleaned[:120], query
+        )
+
+        rows, owner_keys, matched_user_keys = await self._resolve_target_rows(
+            event, targets
+        )
+        caller_uid = await self._caller_uid(event)
+        now = int(time.time())
+        row = rows[0] if rows else None
+        stale = row is None or now - int(row.get("updated_at") or 0) >= 300
+        if owner_keys and (stale or query.get("force")):
+            try:
+                await self._collect_garrison_rank(
+                    force=True,
+                    owner_keys=owner_keys,
+                    requester_uid=caller_uid,
+                )
+            except Exception as exc:  # noqa: BLE001 - 刷新失败时退回旧缓存
+                logger.debug("[盟约战绩] 刷新目标战绩失败: %s", exc)
+            rows, owner_keys, matched_user_keys = await self._resolve_target_rows(
+                event, targets
+            )
+            row = rows[0] if rows else None
+        if row is None:
+            yield event.plain_result(
+                "没有找到这位成员绑定的森空岛角色，或该角色还没有卫戍协议数据。\n"
+                "请让 TA 先发送 `/ark绑定` 完成绑定；如果已经绑定，稍后再试一次。"
+            )
+            return
+
+        uid = str(row.get("uid") or "")
+        cache = self._load_garrison_rank()
+        live_row = cache.get(uid) or row
+        merged = merge_rows_with_archive([live_row], self._load_bond_archive())
+        player_row = next(
+            (item for item in merged if str(item.get("uid") or "") == uid),
+            live_row,
+        )
+        picked = player_bond_games(player_row.get("games"), bond)
+        total = len(picked)
+        display_name = str(row.get("name") or uid)
+        if not total:
+            yield event.plain_result(
+                f"{display_name} 还没有「{bond}」盟约的多人终极战绩（含归档）。"
+            )
+            return
+        if rank > total:
+            yield event.plain_result(
+                f"{display_name} 的「{bond}」盟约战绩共 {total} 局（含归档），"
+                f"没有第 {rank} 名。"
+            )
+            return
+        game, hit = picked[rank - 1]
+        live_ts = {
+            int(item.get("ts") or 0) for item in (live_row.get("games") or [])
+        }
+        archived = int(game.get("ts") or 0) not in live_ts
+
+        raw_detail = game.get("detail") if isinstance(game.get("detail"), dict) else None
+        has_detail = raw_detail is not None
+        if raw_detail is not None:
+            detail = dict(raw_detail)
+            detail_bonds = []
+            for entry in detail.get("bonds") or []:
+                if not isinstance(entry, dict):
+                    continue
+                shaped = dict(normalize_bond_entry(entry))
+                shaped["activate"] = bool(entry.get("activate", True))
+                detail_bonds.append(shaped)
+            detail["bonds"] = detail_bonds
+            if not detail.get("title"):
+                detail["title"] = "模拟成功" if game.get("success") else "模拟失败"
+            detail["success"] = bool(detail.get("success", game.get("success")))
+        else:
+            legacy_bonds = []
+            for entry in game.get("bonds") or []:
+                shaped = dict(normalize_bond_entry(entry))
+                shaped["activate"] = True
+                legacy_bonds.append(shaped)
+            detail = {
+                "title": "模拟成功" if game.get("success") else "模拟失败",
+                "success": bool(game.get("success")),
+                "pass_round": None,
+                "mode": mode_label(game.get("modeType")),
+                "band_icon": "",
+                "strategy_name": str(game.get("strategy") or ""),
+                "difficulty": difficulty_label(game.get("modeDifficulty")),
+                "version": "",
+                "start": str(game.get("start") or ""),
+                "duration": "",
+                "trophy_before": None,
+                "trophy_after": None,
+                "kill_cnt": None,
+                "coin_cost": None,
+                "squad": [],
+                "bonds": legacy_bonds,
+            }
+
+        qq_map = self._owner_qq_lookup()
+        owner_text, owner_is_qq = self._owner_label(
+            str(row.get("owner") or ""), qq_map
+        )
+        context = {
+            "title": "卫戍协议 · 盟约战绩",
+            "bond_name": bond,
+            "bond_display": str(hit.get("display") or ""),
+            "bond_kind": str(hit.get("kind") or ""),
+            "ordinal": rank,
+            "total": total,
+            "player": {
+                "name": display_name,
+                "uid": uid,
+                "uid_tail": uid[-4:] if len(uid) > 4 else uid,
+                "avatar": str(row.get("avatar") or ""),
+                "owner": owner_text,
+                "owner_is_qq": owner_is_qq,
+            },
+            "archived": archived,
+            "has_detail": has_detail,
+            "game": detail,
+            "note": "仅多人终极（联合模拟 · 终极难度） · 按该盟约层数从高到低排名 · 含历史归档",
+        }
+        image = await self._render("garrison_bond_game.html", {"bond_game": context})
+        if image is not None:
+            yield event.chain_result([Image.fromFileSystem(str(image))])
+            return
+
+        lines = [
+            f"{display_name} · {bond}盟约榜第 {rank} 名 / 共 {total} 局"
+            + (" · 归档" if archived else ""),
+            f"{detail.get('title')} · {detail.get('pass_round') or '-'} "
+            f"{detail.get('mode')} · {detail.get('strategy_name') or '—'} · "
+            f"{detail.get('difficulty')} · {detail.get('start')} · "
+            f"{detail.get('duration') or '-'}",
+        ]
+        if detail.get("squad"):
+            lines.append(
+                "阵容："
+                + "、".join(
+                    f"{unit.get('name')}({unit.get('roman')})"
+                    for unit in detail["squad"]
+                )
+            )
+        else:
+            lines.append("（旧归档未保存干员阵容与通关层数）")
+        lines.append(
+            "核心盟约："
+            + " / ".join(bond_display_text(b) for b in detail.get("bonds") or [])
+        )
+        yield event.plain_result("\n".join(lines))
+
+    def _extract_bond_mentions(
+        self,
+        event: AstrMessageEvent,
+        raw_text: str,
+    ) -> tuple[list[tuple[str, str]], str]:
+        """Read non-bot mentions from At components, native mentions and markup."""
+        found: list[tuple[str, str]] = []
+        self_id = ""
+        get_self = getattr(event, "get_self_id", None)
+        if callable(get_self):
+            try:
+                self_id = str(get_self() or "").strip().lower()
+            except Exception:  # noqa: BLE001
+                self_id = ""
+
+        def add(mention_id: Any, name: Any = "") -> None:
+            value = str(mention_id or "").strip().lstrip("!")
+            if not value:
+                return
+            low = value.lower()
+            if low in {"all", "everyone", "qq_official"}:
+                return
+            if self_id and low == self_id:
+                return
+            if any(item[0].lower() == low for item in found):
+                return
+            found.append((value, str(name or "")))
+
+        try:
+            segments = event.get_messages()
+        except Exception:  # noqa: BLE001
+            segments = []
+        for segment in segments or []:
+            if isinstance(segment, At):
+                add(getattr(segment, "qq", ""), getattr(segment, "name", ""))
+
+        raw_message = getattr(
+            getattr(event, "message_obj", None), "raw_message", None
+        )
+        for mention in getattr(raw_message, "mentions", None) or []:
+            if isinstance(mention, dict):
+                if mention.get("is_you") or mention.get("bot"):
+                    continue
+                add(
+                    mention.get("member_openid")
+                    or mention.get("id")
+                    or mention.get("user_openid"),
+                    mention.get("member_nickname") or mention.get("username") or "",
+                )
+            else:
+                if getattr(mention, "is_you", False) is True or getattr(
+                    mention, "bot", False
+                ) is True:
+                    continue
+                add(
+                    getattr(mention, "member_openid", None)
+                    or getattr(mention, "id", None)
+                    or getattr(mention, "user_openid", None),
+                    getattr(mention, "member_nickname", "")
+                    or getattr(mention, "username", "")
+                    or "",
+                )
+        raw_data = getattr(raw_message, "raw_data", None)
+        if isinstance(raw_data, dict):
+            for mention in raw_data.get("mentions") or []:
+                if not isinstance(mention, dict):
+                    continue
+                if mention.get("is_you") or mention.get("bot"):
+                    continue
+                add(
+                    mention.get("member_openid") or mention.get("id"),
+                    mention.get("member_nickname") or mention.get("username") or "",
+                )
+        for mention_id in extract_mention_ids(raw_text):
+            add(mention_id)
+        return found, strip_mention_markup(raw_text)
+
+    async def _bond_name_map(self, event: AstrMessageEvent) -> dict[str, str]:
+        """Display name -> store key, for @昵称 that arrives as plain text."""
+        mapping: dict[str, str] = {}
+        umo = str(getattr(event, "unified_msg_origin", "") or "")
+        db = Path(get_astrbot_data_path()) / "data_v4.db"
+        if umo and db.exists():
+            try:
+                con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+                try:
+                    rows = list(
+                        con.execute(
+                            "select sender_id, sender_name from umo_senders where umo=?",
+                            (umo,),
+                        )
+                    )
+                finally:
+                    con.close()
+            except sqlite3.Error:
+                rows = []
+            for sender_id, sender_name in rows:
+                name = str(sender_name or "").strip()
+                sid = str(sender_id or "").strip()
+                if name and sid:
+                    mapping.setdefault(name, sid)
+        roster = Path(get_astrbot_plugin_data_path()) / "suyou_bind" / "persons.db"
+        if roster.exists():
+            try:
+                con = sqlite3.connect(f"file:{roster}?mode=ro", uri=True)
+                try:
+                    rows = list(
+                        con.execute(
+                            "select name, skland_nick, qq, openid from persons"
+                        )
+                    )
+                finally:
+                    con.close()
+            except sqlite3.Error:
+                rows = []
+            for name, skland_nick, qq, openid in rows:
+                key = str(openid or qq or "").strip()
+                if not key:
+                    continue
+                for candidate in (name, skland_nick):
+                    token = str(candidate or "").strip()
+                    if token:
+                        mapping.setdefault(token, key)
+        try:
+            users = await self.store.all_users()
+        except Exception:  # noqa: BLE001
+            users = {}
+        for user_key, user in (users or {}).items():
+            for binding in (user or {}).get("bindings") or []:
+                nick = str(binding.get("nick_name") or "").strip()
+                if not nick:
+                    continue
+                mapping.setdefault(nick, str(user_key))
+                short = re.sub(r"#\d+$", "", nick).strip()
+                if short:
+                    mapping.setdefault(short, str(user_key))
+        return mapping
+
+    async def _bond_query_targets(
+        self,
+        event: AstrMessageEvent,
+        raw_text: str,
+    ) -> tuple[list[tuple[str, str]], str]:
+        """Resolve the @-ed member, including plain ``@昵称`` fallbacks."""
+        found, cleaned = self._extract_bond_mentions(event, raw_text)
+        if found:
+            return found, cleaned
+        mapping = await self._bond_name_map(event)
+        if not mapping:
+            return found, cleaned
+        names = sorted(mapping, key=len, reverse=True)
+        changed = True
+        while changed:
+            changed = False
+            match = re.match(r"^\s*@([^\s@，,：:]+)\s*", cleaned)
+            if match and match.group(1) in mapping:
+                found.append((mapping[match.group(1)], match.group(1)))
+                cleaned = cleaned[match.end() :].strip()
+                changed = True
+        if not found:
+            for name in names:
+                if cleaned.startswith(name):
+                    rest = cleaned[len(name) :].lstrip(" \t,，:：·-—")
+                    if rest:
+                        found.append((mapping[name], name))
+                        cleaned = rest
+                    break
+        return found, cleaned
+
+    def _bond_roster_keys(self, target_id: str) -> list[str]:
+        """QQ <-> openid bridges from the Sūyóu roster (persons.db)."""
+        path = Path(get_astrbot_plugin_data_path()) / "suyou_bind" / "persons.db"
+        if not path.exists():
+            return []
+        value = str(target_id or "").strip()
+        if not value:
+            return []
+        keys: list[str] = []
+        try:
+            con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                rows = list(
+                    con.execute(
+                        "select qq, openid from persons where qq=? or upper(openid)=upper(?)",
+                        (value, value),
+                    )
+                )
+            finally:
+                con.close()
+        except sqlite3.Error:
+            return []
+        for qq, openid in rows:
+            for key in (qq, openid):
+                token = str(key or "").strip()
+                if token and token.lower() not in {
+                    item.lower() for item in keys
+                }:
+                    keys.append(token)
+        return keys
+
+    async def _resolve_target_rows(
+        self,
+        event: AstrMessageEvent,
+        targets: list[tuple[str, str]],
+    ) -> tuple[list[dict[str, Any]], set[str], list[str]]:
+        """Map mentioned ids/names to cached garrison rows (primary role first)."""
+        cache = self._load_garrison_rank()
+        try:
+            users = await self.store.all_users()
+        except Exception:  # noqa: BLE001
+            users = {}
+        users = users or {}
+        user_by_lower = {
+            str(key).lower(): (str(key), value) for key, value in users.items()
+        }
+        rows_by_owner: dict[str, list[dict[str, Any]]] = {}
+        for item in cache.values():
+            if not isinstance(item, dict):
+                continue
+            owner = str(item.get("owner") or "").strip().lower()
+            if owner:
+                rows_by_owner.setdefault(owner, []).append(item)
+
+        for mention_id, _name in targets:
+            target = str(mention_id or "").strip()
+            if not target:
+                continue
+            keys = [target]
+            for extra in self._bond_roster_keys(target):
+                if extra.lower() not in {item.lower() for item in keys}:
+                    keys.append(extra)
+            matched_user_keys: list[str] = []
+            for key in keys:
+                hit = user_by_lower.get(key.lower())
+                if hit and hit[0] not in matched_user_keys:
+                    matched_user_keys.append(hit[0])
+
+            candidates: list[dict[str, Any]] = []
+            seen_uids: set[str] = set()
+
+            def push(candidate: dict[str, Any] | None) -> None:
+                if not isinstance(candidate, dict):
+                    return
+                uid = str(candidate.get("uid") or "")
+                if uid and uid not in seen_uids:
+                    seen_uids.add(uid)
+                    candidates.append(candidate)
+
+            for user_key in matched_user_keys:
+                user = users.get(user_key) or {}
+                primary = str(user.get("primary_uid") or "")
+                if primary and primary in cache:
+                    push(cache[primary])
+                for binding in user.get("bindings") or []:
+                    uid = str(binding.get("uid") or "")
+                    if uid in cache:
+                        push(cache[uid])
+            for key in keys:
+                for candidate in rows_by_owner.get(key.lower(), []):
+                    push(candidate)
+            if candidates:
+                owner_keys: set[str] = set()
+                for candidate in candidates:
+                    if candidate.get("owner"):
+                        owner_keys.add(str(candidate["owner"]))
+                owner_keys.update(keys)
+                owner_keys.update(matched_user_keys)
+                return candidates, owner_keys, matched_user_keys
+        return [], set(), []
+
+    @filter.regex(
         r"^.*?(?:ark)?([^\s\[\]@:：/]+?)(?:排行榜|排行|榜)(?:\s*(\d+))?$"
     )
     async def show_garrison_bond_rank(self, event: AstrMessageEvent):
@@ -1091,6 +1560,11 @@ class GarrisonMixin:
         对局时间由近到远；绝技按结算阵容的精锐干员数分 I / II 两级。
         """
         raw_text = event.get_message_str().strip()
+        # 消息里 @ 了别的成员时交给单人战绩查询（@某人 炎 第一 / 炎榜 1 …）；
+        # 不在这里把「炎榜 1」当成「盟约榜只展示前 1 名」。
+        mention_targets, _cleaned = self._extract_bond_mentions(event, raw_text)
+        if mention_targets:
+            return
         # 结尾加「刷新 / 同步」强制重采，和抽卡分析的习惯一致。
         force = any(word in raw_text for word in ("刷新", "同步"))
         text = re.sub(r"\s*(刷新|同步)\s*$", "", raw_text).strip()

@@ -1244,6 +1244,10 @@ def game_bond_rows(
                 # 胜率榜要按「多人 / 单人」分开算，明细里必须带上模式与难度。
                 "modeType": str(record.get("modeType") or ""),
                 "modeDifficulty": str(record.get("modeDifficulty") or ""),
+                # 盟约榜单人战绩查询要用：完整保留这一局的结算快照（开局等级、
+                # 干员阵容与精锐等级、装备、全部盟约、奖杯/击杀/金币、时长等）。
+                # 只靠 bonds 只能画出排行榜那一行，画不出类似游戏卫戍战绩的单局卡。
+                "detail": prepare_record(record, maps),
             }
         )
     return rows
@@ -1725,6 +1729,8 @@ def merge_bond_archive(
             "bonds",
             "modeType",
             "modeDifficulty",
+            # 归档也要能单独还原这一局的完整战绩卡（干员阵容/装备/时长等）。
+            "detail",
         )
         for game in row.get("games") or []:
             ts = int(game.get("ts") or 0)
@@ -1804,6 +1810,200 @@ def merge_rows_with_archive(
         out["games"] = live + extra
         merged[uid] = out
     return list(merged.values())
+
+
+# ── 盟约榜 · 单人单局战绩查询 ───────────────────────────────────────────────
+# 群里 @某人 + 盟约 + 名次（「炎 第一」「炎盟约 第一名」「炎榜 1」……）时，
+# 把「这个人在该盟约榜上的第 N 条记录」还原成一张单局战绩卡。名次按该盟约
+# 在每一局里的层数从高到低排，同层按对局时间由近到远；实时 100 局与历史归档
+# 一起参与排序。
+
+# QQ 官方群聊消息里的 @ 有两种写法：全量模式 content 里是 `<@openid>` /
+# `<@!openid>`，发送侧/文档里也可能出现 `<qqbot-at-user id="openid" />`。
+# 本机器人用的 botpy 版本把群消息 mentions 解析得只剩 member_openid，
+# AstrBot 的适配器于是不会生成 At 组件——直接读正文标记和原生 mentions 才稳。
+MENTION_TAG_RE = re.compile(
+    r"<qqbot-at-user\s+id=[\"']([^\"']+)[\"']\s*/?>|<@!?([^>\s]+)>"
+)
+_BOND_QUERY_RANK_CHARS = "零〇一二两三四五六七八九十百"
+_RANK_TOKEN = rf"(?:\d+|[{_BOND_QUERY_RANK_CHARS}]+)"
+_RANK_TAIL_RE = re.compile(
+    rf"(?:第\s*)?(?P<rank>{_RANK_TOKEN})\s*(?:名次|名|位)?\s*$"
+)
+_LEADING_NOISE_RE = re.compile(r"^[\s/!！.。,，、~～]+")
+_BOND_SUFFIXES = (
+    "盟约排行榜",
+    "盟约排行",
+    "盟约榜",
+    "排行榜",
+    "排行",
+    "榜",
+    "盟约",
+)
+_LEADERBOARD_SUFFIXES = frozenset(
+    {"盟约排行榜", "盟约排行", "盟约榜", "排行榜", "排行", "榜"}
+)
+_CN_DIGITS = {
+    "零": 0,
+    "〇": 0,
+    "一": 1,
+    "二": 2,
+    "两": 2,
+    "三": 3,
+    "四": 4,
+    "五": 5,
+    "六": 6,
+    "七": 7,
+    "八": 8,
+    "九": 9,
+}
+_CN_UNITS = {"十": 10, "百": 100}
+
+
+def chinese_number(text: Any) -> int | None:
+    """把阿拉伯数字或中文数字（一 / 十一 / 二十三 / 一百零一）转成正整数。
+
+    只用于解析「第几名」这种小数字；无法识别、0 或负数一律返回 ``None``。
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    if raw.isdigit():
+        value = int(raw)
+        return value if value > 0 else None
+    if any(ch not in _CN_DIGITS and ch not in _CN_UNITS for ch in raw):
+        return None
+    total = 0
+    current = 0
+    seen = False
+    for ch in raw:
+        if ch in _CN_DIGITS:
+            current = _CN_DIGITS[ch]
+            seen = True
+        else:
+            unit = _CN_UNITS[ch]
+            if current == 0:
+                current = 1
+            total += current * unit
+            current = 0
+            seen = True
+    if not seen:
+        return None
+    value = total + current
+    return value if value > 0 else None
+
+
+def extract_mention_ids(text: Any) -> list[str]:
+    """Return QQ openids / QQ numbers mentioned in raw message text."""
+    ids: list[str] = []
+    for match in MENTION_TAG_RE.finditer(str(text or "")):
+        value = (match.group(1) or match.group(2) or "").strip()
+        if value and value not in ids:
+            ids.append(value)
+    return ids
+
+
+def strip_mention_markup(text: Any) -> str:
+    """Remove ``<@openid>`` / ``<qqbot-at-user .../>`` tokens from message text."""
+    return MENTION_TAG_RE.sub(" ", str(text or "")).strip()
+
+
+def parse_bond_query(
+    text: Any,
+    known_bonds: Any,
+) -> dict[str, Any] | None:
+    """Parse ``炎 第一`` / ``炎盟约 第一名`` / ``炎榜 1`` / ``炎排行 20`` 这类文本。
+
+    Returns:
+        ``{"bond", "rank", "suffix", "force", "leaderboard_form"}`` 或 ``None``。
+        ``rank`` 是尾部数字（名次，或排行榜的条数）；没有写数字时为 ``None``。
+        ``suffix`` 是识别到的后缀（盟约 / 榜 / 排行榜 …），没有后缀为空串。
+        ``leaderboard_form`` 表示后缀里带「榜 / 排行」。
+        「炎盟约」这样的后缀不算排行榜形式，而是单人战绩形式。
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    force = False
+    while True:
+        match = re.search(r"[\s,，]*(?:刷新|同步)\s*$", raw)
+        if not match:
+            break
+        force = True
+        raw = raw[: match.start()].strip()
+    raw = _LEADING_NOISE_RE.sub("", raw).strip()
+    # 容错：即使调用方没先把 @某人 去掉，这里也跳过开头的 @token。
+    while raw.startswith("@"):
+        raw = re.sub(r"^@\S+\s*", "", raw).strip()
+    raw = re.sub(r"^ark", "", raw, flags=re.IGNORECASE).strip()
+    raw = raw.strip("。.!！~～ ").strip()
+    if not raw:
+        return None
+    known = {str(name) for name in (known_bonds or []) if str(name)}
+    if not known:
+        return None
+
+    rank: int | None = None
+    head = raw
+    match = _RANK_TAIL_RE.search(raw)
+    if match:
+        value = chinese_number(match.group("rank"))
+        if value:
+            candidate = raw[: match.start()].strip(" \t,，:：·-—的")
+            if candidate:
+                rank = value
+                head = candidate
+    if " " in head or "\t" in head:
+        # 允许多个空白，但去掉后缀后名字里不应再有空格。
+        head = re.sub(r"\s+", "", head)
+
+    base = head
+    suffix = ""
+    for item in _BOND_SUFFIXES:
+        if base.endswith(item) and len(base) > len(item):
+            base = base[: -len(item)].strip(" \t·-—的")
+            suffix = item
+            break
+    if not base or base not in known:
+        return None
+    return {
+        "bond": base,
+        "rank": rank,
+        "suffix": suffix,
+        "force": force,
+        "leaderboard_form": suffix in _LEADERBOARD_SUFFIXES,
+    }
+
+
+def player_bond_games(
+    games: list[dict[str, Any]] | None,
+    bond_name: str,
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Pick one player's games that contain ``bond_name``, in leaderboard order.
+
+    与盟约榜完全相同的排序：该盟约自己的 ``layer`` 降序，同层按对局时间由近到远。
+    不按角色去重、不合并多局；实时局与归档局一视同仁（调用方先合并）。
+
+    Returns:
+        ``[(game, normalized_bond_entry), ...]``。
+    """
+    picked: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    for game in games or []:
+        if not isinstance(game, dict):
+            continue
+        bonds = [
+            normalize_bond_entry(entry) for entry in (game.get("bonds") or [])
+        ]
+        hit = next((entry for entry in bonds if entry.get("name") == bond_name), None)
+        if hit is not None:
+            picked.append((game, hit))
+    picked.sort(
+        key=lambda item: (
+            -_safe_int(item[1].get("layer")),
+            -_safe_int(item[0].get("ts")),
+        )
+    )
+    return picked
 
 
 # ── 指令名与盟约名的消歧 ────────────────────────────────────────────────────

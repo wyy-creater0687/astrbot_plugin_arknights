@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      {{ base_css | safe }}
+
+      .card.t-garrison-bond-game {
+        --theme: #35d39a;
+        --theme-2: #58d5e8;
+        --theme-soft: rgba(53, 211, 154, 0.12);
+        width: 900px;
+        padding: 26px 26px 20px;
+        background-image: linear-gradient(165deg, #141824 0%, #0b0d14 72%);
+      }
+      .card.t-garrison-bond-game::after {
+        display: none;
+      }
+
+      /* ── header ───────────────────────────────── */
+      .bg-top {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 14px;
+      }
+      .bg-title {
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: 1px;
+        color: var(--text);
+      }
+      .bg-note {
+        font-size: 11px;
+        color: var(--muted);
+        text-align: right;
+      }
+      .bg-player {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 16px;
+        padding: 12px 16px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel-alt);
+      }
+      .bg-avatar {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        border: 2px solid var(--line-strong);
+        object-fit: cover;
+        flex: none;
+        background: var(--panel);
+      }
+      .bg-who {
+        min-width: 0;
+      }
+      .bg-name {
+        font-size: 16px;
+        font-weight: 700;
+        color: var(--text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .bg-sub {
+        margin-top: 2px;
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .bg-badges {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: none;
+      }
+      .bg-bondpill {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        padding: 6px 13px;
+        border-radius: 18px;
+        border: 1px solid color-mix(in srgb, #35d39a 42%, transparent);
+        background: rgba(53, 211, 154, 0.10);
+      }
+      .bg-bondpill .n {
+        font-size: 13px;
+        font-weight: 700;
+        color: #35d39a;
+      }
+      .bg-bondpill .v {
+        font-size: 18px;
+        font-weight: 800;
+        color: #35d39a;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+      }
+      .bg-rankpill {
+        padding: 6px 12px;
+        border-radius: 18px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #ffd479;
+        background: rgba(255, 200, 90, 0.10);
+        border: 1px solid rgba(255, 200, 90, 0.32);
+        white-space: nowrap;
+      }
+      .bg-archived {
+        padding: 5px 10px;
+        border-radius: 10px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #ffe6a8;
+        background: rgba(255, 200, 90, 0.16);
+        border: 1px solid rgba(255, 200, 90, 0.38);
+        white-space: nowrap;
+      }
+
+      /* ── one game card (matches garrison_recent.html) ───────────── */
+      .g-game {
+        display: flex;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+        background: var(--panel-alt);
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+      }
+      .g-info {
+        flex: 0 0 224px;
+        padding: 18px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        background: linear-gradient(160deg, rgba(255, 255, 255, 0.03), transparent),
+          var(--panel);
+      }
+      .g-badge {
+        display: inline-block;
+        align-self: flex-start;
+        padding: 3px 13px;
+        border-radius: 20px;
+        font-size: 14px;
+        font-weight: 700;
+        color: #fff;
+      }
+      .g-badge.win {
+        background: #2f9e6b;
+      }
+      .g-badge.lose {
+        background: #b0483f;
+      }
+      .g-big {
+        display: flex;
+        align-items: baseline;
+        gap: 7px;
+      }
+      .g-big .g-n {
+        font-size: 46px;
+        font-weight: 800;
+        line-height: 1;
+        color: var(--text);
+        letter-spacing: -1px;
+      }
+      .g-big .g-t {
+        font-size: 13px;
+        color: var(--label);
+      }
+      .g-strat {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .g-strat img {
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+      }
+      .g-strat .g-snm {
+        font-size: 17px;
+        font-weight: 700;
+        color: var(--text);
+      }
+      .g-diff {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding-left: 4px;
+      }
+      .g-diff .g-dic {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .g-diff .g-dnm {
+        font-size: 15px;
+        color: var(--label);
+        font-weight: 600;
+      }
+      .g-meta {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .g-meta .g-line {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        color: var(--label);
+      }
+      .g-meta .g-line .g-ic {
+        width: 16px;
+        text-align: center;
+        opacity: 0.75;
+      }
+      .g-ver {
+        margin-top: auto;
+        font-size: 10px;
+        color: var(--muted);
+      }
+
+      .g-right {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .g-board {
+        padding: 14px 14px 12px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 8px;
+        flex: 1;
+      }
+      .g-grid {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 8px;
+      }
+      .g-cell {
+        position: relative;
+        aspect-ratio: 1;
+        border-radius: 7px;
+        overflow: hidden;
+        background: var(--panel);
+        border: 1px solid var(--line);
+      }
+      .g-cell img.g-face {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .g-cell .g-rom {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        padding: 0 4px;
+        border-radius: 3px;
+        background: rgba(0, 0, 0, 0.72);
+        font-size: 10px;
+        font-weight: 700;
+        color: #ffd479;
+        line-height: 15px;
+      }
+      .g-cell .g-eqs {
+        position: absolute;
+        left: 2px;
+        right: 2px;
+        bottom: 2px;
+        display: flex;
+        gap: 2px;
+      }
+      .g-cell .g-eqs img {
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+      }
+
+      .g-bonds {
+        padding: 12px 14px;
+        border-top: 1px solid var(--line-soft);
+      }
+      .g-bonds h3 {
+        font-size: 11px;
+        color: var(--muted);
+        font-weight: 600;
+        margin-bottom: 8px;
+      }
+      .g-bonds .g-blist {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+      .g-bond {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 11px 4px 5px;
+        border-radius: 18px;
+        background: var(--panel-soft);
+        border: 1px solid var(--line);
+      }
+      .g-bond.off {
+        opacity: 0.45;
+      }
+      .g-bond.hit {
+        border-color: color-mix(in srgb, #35d39a 68%, transparent);
+        background: rgba(53, 211, 154, 0.12);
+        box-shadow: 0 0 0 1px rgba(53, 211, 154, 0.18) inset;
+      }
+      .g-bond img {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+      }
+      .g-bond .g-bnm {
+        font-size: 12px;
+        color: var(--text);
+      }
+      .g-bond .g-blv {
+        font-size: 11px;
+        color: var(--accent-2);
+        font-weight: 600;
+      }
+      .g-bond.hit .g-blv {
+        color: #35d39a;
+      }
+
+      .g-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 9px 14px;
+        font-size: 11px;
+        color: var(--muted);
+        border-top: 1px solid var(--line-soft);
+        background: var(--panel);
+      }
+
+      .bg-missing {
+        margin: 14px 14px 0;
+        padding: 18px 16px;
+        border: 1px dashed rgba(255, 200, 90, 0.42);
+        border-radius: 10px;
+        background: rgba(255, 200, 90, 0.06);
+        color: #ffe6a8;
+        font-size: 13px;
+        line-height: 1.7;
+      }
+
+      .bg-foot {
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+        font-size: 11px;
+        line-height: 1.7;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    {% set p = bond_game.player %}
+    {% set g = bond_game.game %}
+    <div class="card t-garrison-bond-game">
+      <div class="bg-top">
+        <div class="bg-title">{{ bond_game.title or '卫戍协议 · 盟约战绩' }}</div>
+        <div class="bg-note">{{ bond_game.note }}</div>
+      </div>
+
+      <div class="bg-player">
+        {% if p.avatar %}
+        <img class="bg-avatar" src="{{ p.avatar }}" alt="" />
+        {% else %}
+        <div class="bg-avatar"></div>
+        {% endif %}
+        <div class="bg-who">
+          <div class="bg-name">{{ p.name or '—' }}</div>
+          <div class="bg-sub">
+            uid {{ p.uid }} · #{{ p.uid_tail }}{% if p.owner %} · {{ 'QQ' if p.owner_is_qq else 'ID' }} {{ p.owner }}{% endif %}
+          </div>
+        </div>
+        <div class="bg-badges">
+          {% if bond_game.archived %}<span class="bg-archived">归档</span>{% endif %}
+          <div class="bg-bondpill">
+            <span class="n">{{ bond_game.bond_name }}</span>
+            {% if bond_game.bond_display %}<span class="v">{{ bond_game.bond_display }}</span>{% endif %}
+          </div>
+          <span class="bg-rankpill">{{ bond_game.bond_name }}盟约榜 · 第{{ bond_game.ordinal }}名 / 共{{ bond_game.total }}局</span>
+        </div>
+      </div>
+
+      <div class="g-game">
+        <div class="g-info">
+          <span class="g-badge {{ 'win' if g.success else 'lose' }}">{{ g.title }}</span>
+          {% if g.pass_round %}
+          <div class="g-big">
+            <span class="g-n">{{ g.pass_round }}</span>
+            <span class="g-t">{{ g.mode }}</span>
+          </div>
+          {% endif %}
+          <div class="g-strat">
+            {% if g.band_icon %}<img src="{{ g.band_icon }}" alt="" />{% endif %}
+            <span class="g-snm">{{ g.strategy_name or '—' }}</span>
+          </div>
+          <div class="g-diff">
+            <span class="g-dic">◆</span>
+            <span class="g-dnm">{{ g.difficulty }}</span>
+          </div>
+          <div class="g-meta">
+            <div class="g-line"><span class="g-ic">◔</span><span>{{ g.start or '—' }}</span></div>
+            {% if g.duration %}
+            <div class="g-line"><span class="g-ic">⏱</span><span>{{ g.duration }}</span></div>
+            {% endif %}
+          </div>
+          {% if bond_game.has_detail and g.version %}
+          <div class="g-ver">版本 {{ g.version }}</div>
+          {% endif %}
+        </div>
+
+        <div class="g-right">
+          {% if bond_game.has_detail %}
+          <div class="g-board">
+            <div class="g-grid">
+              {% for u in g.squad %}
+              <div class="g-cell">
+                {% if u.avatar %}<img class="g-face" src="{{ u.avatar }}" alt="" />{% endif %}
+                <span class="g-rom">{{ u.roman }}</span>
+                {% if u.equips %}
+                <div class="g-eqs">
+                  {% for e in u.equips %}{% if e.icon %}<img src="{{ e.icon }}" alt="" />{% endif %}{% endfor %}
+                </div>
+                {% endif %}
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% else %}
+          <div class="bg-missing">
+            这条归档记录生成于旧版本，只保存了策略、时间与盟约，缺少当局的干员阵容、装备与通关层数。
+          </div>
+          {% endif %}
+
+          {% if g.bonds %}
+          <div class="g-bonds">
+            <h3>核心盟约</h3>
+            <div class="g-blist">
+              {% for b in g.bonds %}
+              <div class="g-bond {{ '' if b.activate else 'off' }}{% if b.name == bond_game.bond_name %} hit{% endif %}">
+                {% if b.icon %}<img src="{{ b.icon }}" alt="" />{% endif %}
+                <span class="g-bnm">{{ b.name }}</span>
+                {% if b.display %}<span class="g-blv">{{ b.display }}</span>{% endif %}
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% endif %}
+
+          {% if bond_game.has_detail %}
+          <div class="g-foot">
+            <span>奖杯 {{ g.trophy_before }}→{{ g.trophy_after }}</span>
+            <span>击杀 {{ g.kill_cnt }} · 金币 {{ g.coin_cost }}</span>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="bg-foot">
+        数据来源：森空岛卫戍协议接口 · 仅统计多人终极（联合模拟 · 终极难度） · 按该盟约自己的层数从高到低排序（同层按对局时间由近到远） · 实时战绩与历史归档一起参与排名 · 同一角色多局分别上榜
+      </div>
+    </div>
+  </body>
+</html>
