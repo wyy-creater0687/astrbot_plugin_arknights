@@ -1111,6 +1111,31 @@ class GarrisonMixin:
         targets, cleaned = await self._bond_query_targets(event, raw_text)
         known = set(self._load_garrison_bonds())
         query = parse_bond_command(cleaned, known)
+        if query is None and targets:
+            # @ 了某人时只写盟约名（如「@雨璇 莱塔尼亚」）默认看 TA 的个人第 1 局；
+            # 没 @ 人时裸盟约名仍然不响应，避免打扰普通聊天。
+            bare_text = str(cleaned or "").strip()
+            force_bare = False
+            while True:
+                stripped = re.sub(r"[\s,，]*(?:刷新|同步)\s*$", "", bare_text).strip()
+                if stripped == bare_text:
+                    break
+                force_bare = True
+                bare_text = stripped
+            bare_text = re.sub(r"^[\s/!！.。,，、~～]+", "", bare_text).strip()
+            while bare_text.startswith("@"):
+                bare_text = re.sub(r"^@\S+\s*", "", bare_text).strip()
+            bare_text = re.sub(r"^ark", "", bare_text, flags=re.IGNORECASE).strip()
+            if bare_text in known:
+                query = {
+                    "bond": bare_text,
+                    "rank": 1,
+                    "name": "",
+                    "suffix": "",
+                    "force": force_bare,
+                    "intent": "record_global",
+                    "leaderboard_form": False,
+                }
         if query is None:
             return
         bond = str(query["bond"])

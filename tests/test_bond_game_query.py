@@ -412,6 +412,23 @@ def test_parse_bond_command_rejects_bare_bond_or_unknown():
     assert parse_bond_command("今天吃什么", KNOWN) is None
 
 
+def test_parse_bond_command_at_name_after_bond():
+    # 实际群聊写法：「@机器人 炎榜@挽月」「@机器人 炎盟约@挽月 第二」
+    # @ 放在盟约/榜后面、有无空格都要能认出来。
+    for text, expected_rank in (
+        ("炎榜@挽月", 1),
+        ("炎榜 @挽月", 1),
+        ("炎盟约@挽月", 1),
+        ("炎盟约 @挽月 第二", 2),
+        ("炎排行榜 @挽月 第2名", 2),
+    ):
+        command = parse_bond_command(text, KNOWN)
+        assert command is not None, text
+        assert command["intent"] == "record_person", text
+        assert command["name"].lstrip("@") == "挽月", text
+        assert command["rank"] == expected_rank, text
+
+
 def test_garrison_cards_only_show_game_uid_not_platform_owner():
     root = Path(__file__).resolve().parents[1]
     for template_name in ("garrison_bond_rank.html", "garrison_bond_game.html"):
