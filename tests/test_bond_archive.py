@@ -16,9 +16,22 @@ from core.garrison import (  # noqa: E402
 )
 
 
+def bond_entry(name, layer):
+    if name == "绝技":
+        kind = "level"
+        display = {1: "I", 2: "II"}.get(layer, str(layer)) if layer > 0 else ""
+    elif layer > 0:
+        kind = "layer"
+        display = str(layer)
+    else:
+        kind = "zero"
+        display = ""
+    return {"name": name, "icon": "", "layer": layer, "display": display, "kind": kind}
+
+
 def game(ts, layer, bond="叙拉古", others=()):
-    bonds = [{"name": bond, "icon": "", "layer": layer}]
-    bonds.extend({"name": name, "icon": "", "layer": 1} for name in others)
+    bonds = [bond_entry(bond, layer)]
+    bonds.extend(bond_entry(name, 1) for name in others)
     return {
         "ts": ts,
         "start": "2026-12-01 20:00",
@@ -284,3 +297,85 @@ def test_bond_rank_template_marks_archived_rows():
     assert 'class="gb-archived"' in template
     assert "row.archived" in template
     assert '"archived": int(game.get("ts") or 0) not in live_ts' in handler
+
+
+def test_zero_layer_only_game_is_archivable_and_kept():
+    zero = game(100, 0, bond="调和")
+    zero["bonds"].append(bond_entry("独行", 0))
+    archive = {}
+    assert merge_bond_archive(archive, [row(games=[zero])]) == 1
+    kept = archive["111"]["games"][0]
+    assert [(b["name"], b["layer"], b["display"]) for b in kept["bonds"]] == [
+        ("调和", 0, ""),
+        ("独行", 0, ""),
+    ]
+
+
+def test_zero_layer_bond_keeps_newest_top50():
+    """没有层数可比时按时间由近到远：保留最新 50 局。"""
+    archive = {}
+    games = [game(1000 + i, 0, bond="调和") for i in range(60)]
+    merge_bond_archive(archive, [row(games=games)])
+    kept_ts = sorted(
+        g["ts"]
+        for bucket in archive.values()
+        for g in bucket["games"]
+    )
+    assert len(kept_ts) == 50
+    assert kept_ts == list(range(1010, 1060))
+
+
+def test_sunt_level_two_ranks_above_level_one():
+    archive = {}
+    level_one = [game(2000 + i, 1, bond="绝技") for i in range(8)]
+    level_two = [game(1000 + i, 2, bond="绝技") for i in range(2)]
+    # per_bond=5：2 局 II 全留，再留 3 局最新的 I（ts 最大的是 2007/2006/2005）
+    merge_bond_archive(
+        archive, [row(games=level_one + level_two)], per_bond=5
+    )
+    kept = sorted(
+        (g["ts"], b["layer"])
+        for bucket in archive.values()
+        for g in bucket["games"]
+        for b in g["bonds"]
+        if b["name"] == "绝技"
+    )
+    assert kept == [(1000, 2), (1001, 2), (2005, 1), (2006, 1), (2007, 1)]
+
+
+def test_live_game_refreshes_existing_archive_copy():
+    """同一局已归档但缺特殊盟约：实时数据要覆盖旧归档条目（不算新增）。"""
+    archive = {}
+    stale = game(500, 88, bond="叙拉古")
+    stale["bonds"] = [{"name": "叙拉古", "icon": "", "layer": 88}]  # 旧 schema：没有零层盟约
+    merge_bond_archive(archive, [row(uid="111", games=[stale])])
+    assert [b["name"] for b in archive["111"]["games"][0]["bonds"]] == ["叙拉古"]
+
+    live = game(500, 88, bond="叙拉古")
+    live["bonds"].extend([bond_entry("绝技", 2), bond_entry("调和", 0)])
+    assert merge_bond_archive(archive, [row(uid="111", games=[live])]) == 0
+    bonds = archive["111"]["games"][0]["bonds"]
+    assert [b["name"] for b in bonds] == ["叙拉古", "绝技", "调和"]
+    assert bonds[1]["layer"] == 2 and bonds[1]["display"] == "II"
+
+
+def test_live_rows_win_over_stale_archive_when_pruning():
+    """修剪对局池时实时行优先，旧归档缺的零层盟约不会被清掉。"""
+    archive = {}
+    stale = game(600, 50, bond="叙拉古")
+    stale["bonds"] = [{"name": "叙拉古", "icon": "", "layer": 50}]
+    archive["111"] = {"games": [stale]}
+    live = game(600, 50, bond="叙拉古")
+    live["bonds"].append(bond_entry("调和", 0))
+    merge_bond_archive(archive, [row(uid="111", games=[live])])
+    names = [b["name"] for b in archive["111"]["games"][0]["bonds"]]
+    assert names == ["叙拉古", "调和"]
+
+
+def test_archive_rows_normalize_legacy_entries_for_display():
+    legacy = game(500, 905, bond="叙拉古")
+    legacy["bonds"] = [{"name": "叙拉古", "icon": "", "layer": 905}]
+    rows = archive_rows({"111": {"name": "旧档", "games": [legacy]}})
+    bond = rows[0]["games"][0]["bonds"][0]
+    assert bond["display"] == "905"
+    assert bond["kind"] == "layer"

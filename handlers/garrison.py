@@ -29,6 +29,10 @@ from ..core.garrison import current_streak
 from ..core.garrison import current_loss_streak
 from ..core.garrison import advance_loss_streak
 from ..core.garrison import game_bond_rows
+from ..core.garrison import bond_display_text
+from ..core.garrison import NON_STACK_BOND_NAMES
+from ..core.garrison import SUNT_BOND_NAME
+from ..core.garrison import normalize_bond_entry
 from ..core.garrison import _game_stamp
 from ..core.garrison import _only_difficulty
 from ..core.garrison import ULTIMATE_DIFFICULTY
@@ -1078,12 +1082,13 @@ class GarrisonMixin:
         r"^.*?(?:ark)?([^\s\[\]@:：/]+?)(?:排行榜|排行|榜)(?:\s*(\d+))?$"
     )
     async def show_garrison_bond_rank(self, event: AstrMessageEvent):
-        """Rank single games by one bond's own layer count.
+        """Rank single games by one bond's own layer / level.
 
         群里直接发 `迅捷排行榜` / `迅捷排行` / `迅捷榜` 都出图（带不带 `ark`
         前缀都行）；尾随数字放宽条数，如 `/ark维多利亚排行榜 20`。只比目标
         盟约自己的层数：不求和、不分组、不按角色去重，同一角色有几局够格就
-        有几行。
+        有几行。零层盟约（调和 / 独行 / 协防干员等）也收录，不显示数字、按
+        对局时间由近到远；绝技按结算阵容的精锐干员数分 I / II 两级。
         """
         raw_text = event.get_message_str().strip()
         # 结尾加「刷新 / 同步」强制重采，和抽卡分析的习惯一致。
@@ -1155,25 +1160,31 @@ class GarrisonMixin:
         picked: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
         for row in rows:
             for game in row.get("games") or []:
-                bonds = game.get("bonds") or []
+                bonds = [
+                    normalize_bond_entry(entry)
+                    for entry in (game.get("bonds") or [])
+                ]
                 for entry in bonds:
                     name = str(entry.get("name") or "")
                     if name and name not in seen:
                         seen.append(name)
                 # 只认这一个盟约自己的层数：不求和、不分组、不按角色去重，
                 # 同一角色有几局够格就有几行。
+                # 零层盟约（layer=0）同样算上榜记录，不再按 layer>0 过滤。
                 hit = next((b for b in bonds if b.get("name") == bond), None)
-                if hit and int(hit.get("layer") or 0) > 0:
+                if hit:
                     picked.append((row, game, hit))
         if not picked:
             names = sorted(known) or seen
             hint = "、".join(names[:20]) or "（还没有采集到盟约表）"
             yield event.plain_result(
-                f"没有查到「{bond}」的叠层记录。\n"
+                f"没有查到「{bond}」的盟约记录。\n"
                 f"当前出现过的盟约：{hint}\n"
                 "先发一次 `/ark卫戍总排名` 刷新数据，再试这个榜。"
             )
             return
+        # 普通叠层按层数降序；绝技 layer 是等级（2=II 在 1=I 前）；零层盟约
+        # layer 全是 0，自然落到「同值按对局时间由近到远」。
         picked.sort(
             key=lambda item: (
                 -int(item[2].get("layer") or 0),
@@ -1187,7 +1198,7 @@ class GarrisonMixin:
             uid = str(row.get("uid") or "")
             # 该局除目标盟约外的全部盟约，按层数降序，不做截断。
             others = [
-                bond_row
+                normalize_bond_entry(bond_row)
                 for bond_row in (game.get("bonds") or [])
                 if bond_row.get("name") != bond
             ]
@@ -1214,7 +1225,18 @@ class GarrisonMixin:
                 }
             )
         context = {
+            "title": "卫戍协议 · 盟约排行榜",
             "bond_name": bond,
+            "note": (
+                "仅多人终极（联合模拟 · 终极难度） · 按结算阵容的精锐干员数分级："
+                "2~4 名精锐为 I，5 名及以上为 II · 同一角色多局可重复上榜"
+                if bond == SUNT_BOND_NAME
+                else (
+                    "仅多人终极（联合模拟 · 终极难度） · 该盟约不显示层数，按对局时间由近到远 · 同一角色多局可重复上榜"
+                    if bond in NON_STACK_BOND_NAMES
+                    else "仅多人终极（联合模拟 · 终极难度） · 只看该盟约自己的层数，同一角色多局可重复上榜"
+                )
+            ),
             "entries": entries,
             "total": len(entries),
             "updated": datetime.fromtimestamp(updated).strftime("%Y-%m-%d %H:%M"),
@@ -1223,7 +1245,7 @@ class GarrisonMixin:
         if image is None:
             lines = [f"{bond}榜 · 共 {len(entries)} 局"]
             lines.extend(
-                f"{row['rank']}. {row['name']} · {bond} {row['main']['layer']}"
+                f"{row['rank']}. {row['name']} · {bond_display_text(row['main'])}"
                 f"（{row['time']}）"
                 for row in entries
             )

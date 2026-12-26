@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.22-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.23-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -417,6 +417,13 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.23 (2026-12-26)
+
+- 🏛 **盟约榜支持无数字盟约**：调和、独行、协防干员等 `layer=0` 的盟约不再被过滤，`/调和榜`、`/独行榜`、`/协防干员榜` 可直接查；零层时不显示数字 `0`，只显示盟约名
+- ⚔️ **绝技按精锐干员数分 I / II 两级**：结算阵容 2~4 名精锐为 `I`，5 名及以上为 `II`（罗马数字）；`/绝技榜` 按等级降序、同级按对局时间由近到远
+- 🎴 **最近战绩 / 成功战绩 / 卫戍便签同步更新**：绝技显示 `I` / `II`，零层盟约不显示数字，便签常用盟约不再出现「最高 0」，近 10 局最高盟约折线点标签同样遵循
+- 🗃 **归档适配**：零层盟约按时间保留最新前 50 + 每个角色最近一局；绝技按等级参与归档排名；实时数据刷新同 `ts` 旧归档补齐新字段；`RANK_CACHE_VERSION` 7 → 8 旧缓存自动重采
 
 ### 1.1.22 (2026-12-24)
 

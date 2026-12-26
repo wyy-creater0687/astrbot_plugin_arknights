@@ -157,6 +157,10 @@
         height: 18px;
         object-fit: contain;
       }
+      .gb-main-v.is-word {
+        font-size: 17px;
+        letter-spacing: 0;
+      }
       .gb-main-n {
         font-size: 10px;
         color: #35d39a;
@@ -234,13 +238,13 @@
   <body>
     <div class="card t-garrison-bond-rank">
       <div class="gb-top">
-        <div class="gb-title">卫戍协议 · 叠层排行榜</div>
+        <div class="gb-title">{{ rank.title or '卫戍协议 · 盟约排行榜' }}</div>
         <div class="gb-updated">最近更新：{{ rank.updated }}</div>
       </div>
       <div class="gb-sub">
         <span class="gb-bond">{{ rank.bond_name }}</span>
         <span class="gb-suffix">榜</span>
-        <span class="gb-note">仅多人终极（联合模拟 · 终极难度） · 只看该盟约自己的层数，同一角色多局可重复上榜</span>
+        <span class="gb-note">{{ rank.note }}</span>
       </div>
       <div class="gb-archive-note">含历史归档：超出最近 100 局的旧局仍保留</div>
 
@@ -266,18 +270,26 @@
             {% endif %}
           </div>
           <div class="gb-main">
-            <div class="gb-main-v">
+            <div class="gb-main-v{% if not row.main.display or row.main.kind == 'level' %} is-word{% endif %}">
               {% if row.main.icon %}<img src="{{ row.main.icon }}" alt="" />{% endif %}
-              <span>{{ row.main.layer }}</span>
+              <span>{% if row.main.kind == 'level' %}{{ row.main.name }}{{ row.main.display }}{% elif row.main.display %}{{ row.main.display }}{% else %}{{ row.main.name }}{% endif %}</span>
             </div>
+            {% if row.main.kind != 'level' and row.main.display %}
             <div class="gb-main-n">{{ row.main.name }}</div>
+            {% endif %}
           </div>
           <div class="gb-others">
             {% for alt in row.others %}
             <div class="gb-alt">
               {% if alt.icon %}<img src="{{ alt.icon }}" alt="" />{% endif %}
-              <span class="v">{{ alt.layer }}</span>
+              {% if alt.kind == 'level' %}
+              <span class="v">{{ alt.name }}{{ alt.display }}</span>
+              {% elif alt.display %}
+              <span class="v">{{ alt.display }}</span>
               <span class="n">{{ alt.name }}</span>
+              {% else %}
+              <span class="n">{{ alt.name }}</span>
+              {% endif %}
             </div>
             {% endfor %}
           </div>
@@ -285,11 +297,11 @@
         </div>
         {% endfor %}
       {% else %}
-        <div class="gb-empty">还没有人的主盟约是「{{ rank.bond_name }}」，或者缓存里没有叠层记录。</div>
+        <div class="gb-empty">还没有查到「{{ rank.bond_name }}」的盟约记录。</div>
       {% endif %}
 
       <div class="gb-foot">
-        数据来源：森空岛卫戍协议接口 · 每个绑定角色的每一局多人终极（联合模拟 · 终极难度）单独参与排名，只比该盟约自己的叠层 · 共 {{ rank.total }} 条
+        数据来源：森空岛卫戍协议接口 · 每个绑定角色的每一局多人终极（联合模拟 · 终极难度）单独参与排名，只比该盟约自己的层数 / 等级 · 共 {{ rank.total }} 条
       </div>
     </div>
   </body>

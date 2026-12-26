@@ -379,7 +379,7 @@
               <div class="g-bond {{ '' if b.activate else 'off' }}">
                 {% if b.icon %}<img src="{{ b.icon }}" alt="" />{% endif %}
                 <span class="g-bnm">{{ b.name }}</span>
-                <span class="g-blv">{{ b.layer }}</span>
+                {% if b.display %}<span class="g-blv">{{ b.display }}</span>{% endif %}
               </div>
               {% endfor %}
             </div>

@@ -34,6 +34,16 @@ DIFFICULTY_LABELS = {
 # ``chessLevel`` is 1..6; index 0 holds the fallback for a missing level.
 ROMAN = ("0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII")
 
+# 不叠层的特殊盟约：
+# * 绝技（suntShip）：接口 bondInfo 里 layer 恒为 0，按结算阵容里的精锐干员数分级，
+#   2~4 名为 I（1 级），5 名及以上为 II（2 级）；
+# * 调和（maniShip）/ 独行（soloShip）/ 协防干员（emptyShip）等同样 layer=0、activate=1，
+#   没有数字可显示，卡片上只显示盟约名。
+SUNT_BOND_ID = "suntShip"
+SUNT_BOND_NAME = "绝技"
+SUNT_LEVEL_ROMAN = {1: "I", 2: "II"}
+NON_STACK_BOND_NAMES = frozenset({"调和", "独行", "协防干员"})
+
 # 常用盟约 / 常用策略 / 近 10 局总层 以及 `/ark<盟约>排行榜` 只统计「多人终极」：
 # 联合模拟（``modeType = MULTI``）+ 终极难度（``modeDifficulty = ABYSS``）。
 # 独立模拟（``SINGLE``）是另一套难度（规程等级 N）；接口里规程等级 16~20
@@ -201,16 +211,14 @@ def prepare_record(record: dict[str, Any], maps: dict[str, Any]) -> dict[str, An
     band = maps["bands"].get(str(record.get("bandId") or ""), {})
     bonds = []
     for bond in record.get("bondInfo") or []:
-        raw = maps["bonds"].get(str(bond.get("bondId") or ""), {})
-        bonds.append(
-            {
-                "name": str(raw.get("name") or bond.get("bondId") or ""),
-                "icon": str(raw.get("iconUrl") or ""),
-                "layer": bond.get("layer") or 0,
-                "activate": bool(bond.get("activate")),
-            }
+        bond_id = str(bond.get("bondId") or "")
+        raw = maps["bonds"].get(bond_id, {})
+        shaped = _shape_bond(
+            raw, bond.get("layer"), record=record, bond_id=bond_id
         )
-    bonds.sort(key=lambda item: (-item["activate"], -item["layer"]))
+        shaped["activate"] = bool(bond.get("activate"))
+        bonds.append(shaped)
+    bonds.sort(key=lambda item: (not item["activate"], _bond_sort_key(item)))
 
     squad = [pick_char(maps, chess) for chess in record.get("chessSquad") or []]
     squad.sort(key=lambda unit: -unit["level"])
@@ -768,13 +776,159 @@ def build_note_context(
     }
 
 
-def _bond_row(raw: dict[str, Any], layer: int) -> dict[str, Any]:
-    """Shape one bond into the name/icon/layer tuple the templates use."""
+def _is_elite_chess(chess: Any) -> bool:
+    """Return whether one ``chessSquad`` entry is in the 精锐 state.
+
+    Live payloads mark a promoted piece by ``chessId == goldenChessId`` (the
+    ordinary promoted form also has ``mergeLevel=1``).  A few DIY / assist
+    pieces are already 精锐 while keeping ``mergeLevel=0``, so mergeLevel alone
+    undercounts them and would miss the 绝技 bond.  ``mergeLevel`` remains the
+    fallback when the id pair is absent (older cached payloads / tests).
+    """
+    if not isinstance(chess, dict):
+        return False
+    info = chess.get("chessInfo") or {}
+    chess_id = str(chess.get("chessId") or info.get("id") or "")
+    golden = str(info.get("goldenChessId") or "")
+    if chess_id and golden:
+        return chess_id == golden
+    return _safe_int(chess.get("mergeLevel")) >= 1
+
+
+def elite_count(record: dict[str, Any] | None) -> int:
+    """Count 精锐-state pieces in one game's final squad."""
+    return sum(
+        1
+        for chess in (record or {}).get("chessSquad") or []
+        if _is_elite_chess(chess)
+    )
+
+
+def sunt_level(record: dict[str, Any] | None) -> int:
+    """Return the 绝技 bond level from a game's final squad.
+
+    2~4 名精锐 = I（返回 1），5 名及以上 = II（返回 2），不足 2 名为 0。
+    """
+    elites = elite_count(record)
+    if elites >= 5:
+        return 2
+    if elites >= 2:
+        return 1
+    return 0
+
+
+def bond_value_text(name: str, layer: Any) -> str:
+    """Format one bond's layer/level for display.
+
+    Zero means "no number": return an empty string so the templates only show
+    the bond name (独行 / 调和 / 协防干员 like in the game record).  绝技 renders
+    its level I/II as a Roman numeral; ordinary bonds render their integer.
+    """
+    value = _safe_int(layer)
+    if value <= 0:
+        return ""
+    if name == SUNT_BOND_NAME:
+        return SUNT_LEVEL_ROMAN.get(value, str(value))
+    return str(value)
+
+
+def bond_display_text(bond: dict[str, Any]) -> str:
+    """Compact name + value for plain-text fallbacks.
+
+    ``调和`` / ``叙拉古 905`` / ``绝技II``: zero-layer bonds show only the name,
+    绝技 appends the Roman level without a space.
+    """
+    name = str(bond.get("name") or "")
+    value = str(bond.get("display") or "")
+    if not value:
+        return name
+    if name == SUNT_BOND_NAME or bond.get("kind") == "level":
+        return f"{name}{value}"
+    return f"{name} {value}"
+
+
+def normalize_bond_entry(bond: dict[str, Any]) -> dict[str, Any]:
+    """Return a display-ready bond entry, filling fields missing from old caches.
+
+    Games cached/archived before v1.1.23 only carry ``name/icon/layer``.  Without
+    this an old archived 905-layer row would render as just its name (because
+    ``display`` is absent).  New rows already carry ``display``/``kind`` and are
+    returned unchanged.
+    """
+    if not isinstance(bond, dict):
+        return {"name": "", "icon": "", "layer": 0, "display": "", "kind": "zero"}
+    if "display" in bond and "kind" in bond:
+        return bond
+    shaped = dict(bond)
+    name = str(shaped.get("name") or "")
+    layer = _safe_int(shaped.get("layer"))
+    if name == SUNT_BOND_NAME:
+        shaped["kind"] = "level"
+        shaped["display"] = SUNT_LEVEL_ROMAN.get(layer, "") if layer > 0 else ""
+    elif layer > 0:
+        shaped["kind"] = "layer"
+        shaped["display"] = str(layer)
+    else:
+        shaped["kind"] = "zero"
+        shaped["display"] = ""
+    return shaped
+
+
+def _bond_sort_key(bond: dict[str, Any]) -> tuple[int, int]:
+    """Order bonds: stacked layers first (high→low), then 绝技 level, then zero."""
+    kind = str(bond.get("kind") or "layer")
+    layer = _safe_int(bond.get("layer"))
+    if kind == "level":
+        group = 1
+    elif kind == "zero" or layer <= 0:
+        group = 2
+    else:
+        group = 0
+    return group, -layer
+
+
+def _shape_bond(
+    raw: dict[str, Any],
+    raw_layer: Any,
+    *,
+    record: dict[str, Any] | None = None,
+    bond_id: str = "",
+) -> dict[str, Any]:
+    """Shape one bond entry into the name/icon/layer/display form.
+
+    Every bond the API reports is kept, including layer-0 bonds.  ``layer`` is
+    the comparable value used for ranking (stack count, or 绝技 level 1/2);
+    ``display`` is the text shown on cards (``""`` for zero, ``"I"``/``"II"``
+    for 绝技, otherwise the decimal layer).
+    """
+    name = str(raw.get("name") or bond_id or "")
+    layer = _safe_int(raw_layer)
+    if bond_id == SUNT_BOND_ID or name == SUNT_BOND_NAME:
+        layer = sunt_level(record)
+        kind = "level"
+    elif layer > 0:
+        kind = "layer"
+    else:
+        layer = 0
+        kind = "zero"
     return {
-        "name": str(raw.get("name") or ""),
+        "name": name,
         "icon": str(raw.get("iconUrl") or ""),
         "layer": layer,
+        "display": bond_value_text(name, layer),
+        "kind": kind,
     }
+
+
+def _bond_row(
+    raw: dict[str, Any],
+    layer: int,
+    *,
+    record: dict[str, Any] | None = None,
+    bond_id: str = "",
+) -> dict[str, Any]:
+    """Shape one bond into the name/icon/layer tuple the templates use."""
+    return _shape_bond(raw, layer, record=record, bond_id=bond_id)
 
 
 def _only_difficulty(
@@ -806,15 +960,22 @@ def _only_difficulty(
 
 
 def _bond_layers(record: dict[str, Any], maps: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one record's active bonds sorted by layer, highest first."""
+    """Return every bond one record reports, ordered for display/ranking.
+
+    Zero-layer bonds (独行 / 调和 / 协防干员 and unstaked ordinary bonds) are
+    kept: they still count as used for that game, they just display no number.
+    绝技 gets its level (1/2) derived from the final squad's 精锐 count.
+    """
     rows = []
     for bond in record.get("bondInfo") or []:
-        layer = _safe_int(bond.get("layer"))
-        if layer <= 0:
-            continue
-        raw = maps["bonds"].get(str(bond.get("bondId") or ""), {})
-        rows.append(_bond_row(raw, layer))
-    rows.sort(key=lambda item: -item["layer"])
+        bond_id = str(bond.get("bondId") or "")
+        raw = maps["bonds"].get(bond_id, {})
+        rows.append(
+            _shape_bond(
+                raw, bond.get("layer"), record=record, bond_id=bond_id
+            )
+        )
+    rows.sort(key=_bond_sort_key)
     return rows
 
 
@@ -855,7 +1016,12 @@ def summarize_bonds(
     mode: str | None = ULTIMATE_MODE,
     archive_max: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Rank the bonds a player actually stacked, by games played.
+    """Rank the bonds a player actually used, by games played.
+
+    Every bond in ``bondInfo`` counts, including zero-layer ones (独行 / 调和 /
+    协防干员 etc.).  绝技 carries its derived level (1/2); zero-layer bonds keep
+    ``max_layer == 0`` and get an empty ``max_display`` so the card shows no
+    meaningless "最高 0".
 
     Args:
         records: Raw history records, newest first.
@@ -867,24 +1033,27 @@ def summarize_bonds(
             ``lifetime=True`` so the card can add a footnote marker.
 
     Returns:
-        Rows with ``name``, ``icon``, ``games``, ``max_layer``, ``share`` and
-        ``lifetime``.
+        Rows with ``name``, ``icon``, ``games``, ``max_layer``, ``max_display``,
+        ``share`` and ``lifetime``.
     """
     stats: dict[str, dict[str, Any]] = {}
     for record in _only_difficulty(records, difficulty, mode):
         seen: set[str] = set()
         for bond in record.get("bondInfo") or []:
             bond_id = str(bond.get("bondId") or "")
-            layer = _safe_int(bond.get("layer"))
-            if not bond_id or bond_id in seen or layer <= 0:
+            if not bond_id or bond_id in seen:
                 continue
             seen.add(bond_id)
             raw = maps["bonds"].get(bond_id, {})
+            shaped = _shape_bond(
+                raw, bond.get("layer"), record=record, bond_id=bond_id
+            )
+            layer = _safe_int(shaped["layer"])
             item = stats.setdefault(
                 bond_id,
                 {
-                    "name": str(raw.get("name") or bond_id),
-                    "icon": str(raw.get("iconUrl") or ""),
+                    "name": shaped["name"] or bond_id,
+                    "icon": shaped["icon"],
                     "games": 0,
                     "max_layer": 0,
                 },
@@ -903,6 +1072,7 @@ def summarize_bonds(
             if best > int(item["max_layer"] or 0):
                 item["max_layer"] = best
                 item["lifetime"] = True
+        item["max_display"] = bond_value_text(item["name"], item["max_layer"])
     return ordered
 
 
@@ -998,11 +1168,17 @@ def recent_layer_series(
     series = []
     for record in reversed(picked):
         bonds = _bond_layers(record, maps)
-        main = bonds[0] if bonds else {"name": "", "icon": "", "layer": 0}
+        main = (
+            bonds[0]
+            if bonds
+            else {"name": "", "icon": "", "layer": 0, "display": "", "kind": "zero"}
+        )
         series.append(
             {
                 # 折线只画这一局层数最高的那个盟约，不再把所有盟约相加。
                 "value": int(main["layer"]),
+                # 数字为零时不在点上显示 0；绝技显示 I/II。
+                "value_display": str(main.get("display") or ""),
                 "bond_name": main["name"],
                 "success": _safe_int(record.get("completeState")) == 1,
                 "main_name": main["name"],
@@ -1096,13 +1272,19 @@ def best_bond_game(
         if not isinstance(record, dict):
             continue
         bonds = _bond_layers(record, maps)
-        total = sum(bond["layer"] for bond in bonds)
-        if not bonds or (best is not None and total <= best["total"]):
+        # 只把常规叠层盟约计入「总层」：绝技是等级、零层盟约没有层数。
+        stacked = [
+            bond
+            for bond in bonds
+            if bond.get("kind") == "layer" and _safe_int(bond.get("layer")) > 0
+        ]
+        total = sum(int(bond["layer"]) for bond in stacked)
+        if not stacked or (best is not None and total <= best["total"]):
             continue
         band = maps["bands"].get(str(record.get("bandId") or ""), {})
         best = {
             "total": total,
-            "main": bonds[0],
+            "main": stacked[0],
             "bonds": bonds[:3],
             "success": _safe_int(record.get("completeState")) == 1,
             "strategy": str(band.get("name") or ""),
@@ -1355,19 +1537,22 @@ def rank_due_uids(
 # 森空岛只回最近 100 局，打出高分的那局被挤出窗口后就会从盟约榜上消失。
 # 这里把每次采集到的逐局盟约按 uid 归档，让「曾经上榜」的记录长期留在榜上。
 #
-# 口径（2026-12-24 起）：
+# 口径（2026-12-26 起，v1.1.23）：
 # * 只收「多人终极（MULTI + ABYSS）+ 通关」的局：输局、独立模拟和其它难度的局
 #   不进归档，旧归档里这类条目也会被清掉。
 # * 归档保留两类盟约记录（N = bond_archive_per_bond，默认 50）：
-#   1) 「该盟约榜前 N 名」：层数降序、同层数新的在前（和榜单上限 BOND_RANK_MAX 一致）；
+#   1) 「该盟约榜前 N 名」：按 layer 降序、同值新的在前（和榜单上限 BOND_RANK_MAX 一致）；
+#      普通盟约 layer 是层数，绝技是等级 1/2（II 排在 I 前），零层盟约（调和 / 独行 /
+#      协防干员等）全是 0，就按对局时间由近到远取前 N；
 #   2) 「每个角色在该盟约上的自身最高」：即使掉出全榜前 N 也要留着，
 #      卫戍便签的「常用盟约 · 最高」要读归档算历史最高（超过 100 局窗口时打 *）。
+#      零层盟约没有「最高」，同值按更新的那局算，所以每个角色保留最近一局。
 #   其余盟约记录删除；一局的所有盟约记录都被删光，就把整局删掉。
 # * 排名用「全部缓存角色的逐局数据 ∪ 归档」一起算，和榜单看到的前 N 名一致；
-#   自身最高只算能归档的局（多人终极 + 通关），同层数取更新的那局。
+#   自身最高只算能归档的局（多人终极 + 通关），同值取更新的那局。
 BOND_ARCHIVE_PER_BOND = 50
 BOND_ARCHIVE_TOP_MAX = 50
-BOND_ARCHIVE_VERSION = 2
+BOND_ARCHIVE_VERSION = 3
 
 
 def _bond_layer_of(game: dict[str, Any], bond_name: str) -> int:
@@ -1378,22 +1563,22 @@ def _bond_layer_of(game: dict[str, Any], bond_name: str) -> int:
 
 
 def _is_archivable_game(game: dict[str, Any]) -> bool:
-    """归档资格：多人终极 + 通关 + 至少一条层数 > 0 的盟约。"""
+    """归档资格：多人终极 + 通关 + 至少一条盟约记录（零层盟约也算）。"""
     if str(game.get("modeType") or "") != ULTIMATE_MODE:
         return False
     if str(game.get("modeDifficulty") or "") != ULTIMATE_DIFFICULTY:
         return False
     if game.get("success") is not True:
         return False
-    return any(int(bond.get("layer") or 0) > 0 for bond in game.get("bonds") or [])
+    return any(str(bond.get("name") or "") for bond in game.get("bonds") or [])
 
 
 def _is_rankable_game(game: dict[str, Any]) -> bool:
-    """能上盟约榜的局：多人终极（输赢都上，有层数就参与排名）。"""
+    """能上盟约榜的局：多人终极（输赢都上，有盟约记录就参与排名）。"""
     return (
         str(game.get("modeType") or "") == ULTIMATE_MODE
         and str(game.get("modeDifficulty") or "") == ULTIMATE_DIFFICULTY
-        and any(int(bond.get("layer") or 0) > 0 for bond in game.get("bonds") or [])
+        and any(str(bond.get("name") or "") for bond in game.get("bonds") or [])
     )
 
 
@@ -1404,19 +1589,27 @@ def _prune_archive_to_top(
 ) -> int:
     """按「各盟约榜前 top_n 名 ∪ 每个角色自身最高」裁剪归档（就地修改），返回删掉的记录条数。
 
-    对局池 = ``live_rows`` 里每一局可上盟约榜的局（多人终极，输赢都算）∪ 归档里
-    的有效局，同 ``(uid, ts)`` 去重。每个盟约保留：
+    对局池 = 归档里的有效局 ∪ ``live_rows`` 里每一局可上盟约榜的局（多人终极，输赢
+    都算），同 ``(uid, ts)`` 去重，实时数据优先（旧归档条目能被新 schema 刷新）。
+    每个盟约保留：
 
-    * 全榜前 ``top_n`` 名（层数降序、同层数新的在前、再按 uid）；
-    * 每个角色在该盟约的自身最高局（只算可归档局：多人终极 + 通关；同层数取更新的），
+    * 全榜前 ``top_n`` 名（layer 降序、同值新的在前、再按 uid；零层盟约同值靠时间）；
+    * 每个角色在该盟约的自身最高局（只算可归档局：多人终极 + 通关；同值取更新的），
       即使它不在全榜前 ``top_n``——卫戍便签的历史最高要用。
 
     其余盟约记录删掉；一局的盟约记录全被删光就把整局删掉。非多人终极 / 非 ABYSS /
     非通关的归档条目也在这里一并清理。
     """
     limit = max(1, int(top_n or BOND_ARCHIVE_PER_BOND))
-    # 1) 对局池
+    # 1) 对局池：归档先入池，实时行覆盖同 (uid, ts) 的旧归档数据
     pool: dict[tuple[str, int], dict[str, Any]] = {}
+    for uid, bucket in (archive or {}).items():
+        if not isinstance(bucket, dict):
+            continue
+        for game in bucket.get("games") or []:
+            ts = int(game.get("ts") or 0)
+            if ts and _is_archivable_game(game):
+                pool[(str(uid), ts)] = game
     for row in live_rows or []:
         uid = str(row.get("uid") or "")
         if not uid:
@@ -1425,13 +1618,6 @@ def _prune_archive_to_top(
             ts = int(game.get("ts") or 0)
             if ts and _is_rankable_game(game):
                 pool[(uid, ts)] = game
-    for uid, bucket in (archive or {}).items():
-        if not isinstance(bucket, dict):
-            continue
-        for game in bucket.get("games") or []:
-            ts = int(game.get("ts") or 0)
-            if ts and _is_archivable_game(game):
-                pool[(str(uid), ts)] = game
 
     # 2) 每个盟约各自排前 limit 名；并记录每个角色在该盟约的自身最高（可归档局）
     ranked: dict[str, list[tuple[int, int, str]]] = {}
@@ -1441,7 +1627,7 @@ def _prune_archive_to_top(
         for bond in game.get("bonds") or []:
             name = str(bond.get("name") or "")
             layer = _safe_int(bond.get("layer"))
-            if not name or layer <= 0:
+            if not name:
                 continue
             ranked.setdefault(name, []).append((-layer, -ts, uid))
             if archivable:
@@ -1475,8 +1661,7 @@ def _prune_archive_to_top(
             kept_bonds = [
                 bond
                 for bond in bonds
-                if int(bond.get("layer") or 0) > 0
-                and (str(uid), ts) in keep.get(str(bond.get("name") or ""), set())
+                if (str(uid), ts) in keep.get(str(bond.get("name") or ""), set())
             ]
             if len(kept_bonds) != len(bonds):
                 removed += max(1, len(bonds) - len(kept_bonds))
@@ -1512,7 +1697,8 @@ def merge_bond_archive(
         per_bond: 每个盟约榜保留前多少名（默认 50）。
 
     Returns:
-        新归档进去的局数（已存在的同 ts 不重复计入）。
+        新归档进去的局数（已存在的同 ts 不重复计入；但会用实时数据刷新它的
+        ``bonds`` 等内容，让旧归档补上特殊盟约）。
     """
     added = 0
     for row in rows:
@@ -1529,30 +1715,32 @@ def merge_bond_archive(
         # 清掉旧归档里不是多人终极的局（独立模拟 / 其它难度 / 无模式字段的旧数据）
         games = [game for game in games if _is_archivable_game(game)]
         bucket["games"] = games
-        seen = {int(game.get("ts") or 0) for game in games}
+        index_by_ts = {int(game.get("ts") or 0): index for index, game in enumerate(games)}
+        snapshot_keys = (
+            "ts",
+            "start",
+            "strategy",
+            "strategy_icon",
+            "success",
+            "bonds",
+            "modeType",
+            "modeDifficulty",
+        )
         for game in row.get("games") or []:
             ts = int(game.get("ts") or 0)
-            if not ts or ts in seen:
+            if not ts:
                 continue
             # 只收通关的多人终极局：输局、独立模拟、其它难度都不进榜。
             if not _is_archivable_game(game):
                 continue
-            games.append(
-                {
-                    key: game.get(key)
-                    for key in (
-                        "ts",
-                        "start",
-                        "strategy",
-                        "strategy_icon",
-                        "success",
-                        "bonds",
-                        "modeType",
-                        "modeDifficulty",
-                    )
-                }
-            )
-            seen.add(ts)
+            snapshot = {key: game.get(key) for key in snapshot_keys}
+            existing = index_by_ts.get(ts)
+            if existing is not None:
+                # 同一局已归档：用实时数据刷新（补上特殊盟约 / 绝技等级等新字段）
+                games[existing] = snapshot
+                continue
+            index_by_ts[ts] = len(games)
+            games.append(snapshot)
             added += 1
     _prune_archive_to_top(archive, rows, per_bond)
     return added
@@ -1564,11 +1752,23 @@ def archive_rows(archive: dict[str, Any]) -> list[dict[str, Any]]:
     for uid, bucket in (archive or {}).items():
         if not isinstance(bucket, dict):
             continue
-        games = [
-            game
-            for game in bucket.get("games") or []
-            if str(game.get("modeType") or "") == ULTIMATE_MODE
-        ]
+        games = []
+        for game in bucket.get("games") or []:
+            if str(game.get("modeType") or "") != ULTIMATE_MODE:
+                continue
+            # 旧归档（v1.1.22 及以前）的 bonds 只有 name/icon/layer，缺 display/kind；
+            # 出榜前补齐，否则老局的高层数字会被当成「没有数字」只显示盟约名。
+            if any(
+                not isinstance(bond, dict)
+                or "display" not in bond
+                or "kind" not in bond
+                for bond in game.get("bonds") or []
+            ):
+                game = dict(game)
+                game["bonds"] = [
+                    normalize_bond_entry(bond) for bond in game.get("bonds") or []
+                ]
+            games.append(game)
         if not games:
             continue
         out.append(
