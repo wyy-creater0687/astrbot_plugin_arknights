@@ -1975,6 +1975,151 @@ def parse_bond_query(
     }
 
 
+def _split_rank_expression(token: Any) -> tuple[int, bool, bool] | None:
+    """Parse one rank token: ``(value, explicit_marker, bare_arabic)``.
+
+    ``explicit_marker`` is true when the user wrote Chinese numerals / 第 / 名 / 位
+    (e.g. 第一, 第1名, 1名, 一); ``bare_arabic`` is true only for a plain Arabic
+    number like ``1``. That distinction keeps ``炎排行榜 20`` as the old
+    "show top 20" leaderboard form while ``炎榜 1`` / ``炎 1`` query the
+    single game at that rank.
+    """
+    raw = str(token or "").strip()
+    if not raw:
+        return None
+    match = re.fullmatch(
+        rf"(?:第\s*)?(?P<rank>{_RANK_TOKEN})\s*(?P<suffix>名次|名|位)?",
+        raw,
+    )
+    if not match:
+        return None
+    value = chinese_number(match.group("rank"))
+    if not value:
+        return None
+    rank_text = match.group("rank")
+    suffix = match.group("suffix") or ""
+    bare_arabic = rank_text.isdigit() and "第" not in raw and not suffix
+    # 5 位以上的纯数字更可能是 QQ 号（如「炎榜 2902413293」），不是名次；
+    # 真要查第 12345 名请写「第12345名」。
+    if bare_arabic and len(rank_text) >= 5:
+        return None
+    explicit = ("第" in raw) or bool(suffix) or (not rank_text.isdigit())
+    return value, explicit, bare_arabic
+
+
+def parse_bond_command(
+    text: Any,
+    known_bonds: Any,
+) -> dict[str, Any] | None:
+    """Parse any bond query and decide its intent.
+
+    Supported shapes (after the bot mention has been stripped by QQ / caller):
+
+    * ``炎 第一`` / ``炎 一`` / ``炎 1`` / ``炎 第一名`` / ``炎盟约 1`` /
+      ``炎榜 1`` → ``record_global``: 全榜第 N 名的那一局（无需 @ 人）。
+    * ``炎排行榜 20`` / ``炎排行 第二``?  Arabic number after 排行榜/排行 stays
+      the old ``leaderboard`` top-N form; Chinese / 第N名 is always a record.
+    * ``炎榜 挽月`` / ``炎榜 挽月 第二`` → ``record_person``: 按角色名/QQ号
+      指定的人，默认 TA 自己的第 1 局（个人排序）。
+    * ``炎榜`` / ``炎排行榜`` (no number/name) → ``leaderboard`` old top-N.
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    force = False
+    while True:
+        match = re.search(r"[\s,，]*(?:刷新|同步)\s*$", raw)
+        if not match:
+            break
+        force = True
+        raw = raw[: match.start()].strip()
+    raw = _LEADING_NOISE_RE.sub("", raw).strip()
+    while raw.startswith("@"):
+        raw = re.sub(r"^@\S+\s*", "", raw).strip()
+    raw = re.sub(r"^ark", "", raw, flags=re.IGNORECASE).strip()
+    raw = raw.strip("。.!！~～ ").strip()
+    if not raw:
+        return None
+    known = sorted(
+        {str(name) for name in (known_bonds or []) if str(name)},
+        key=len,
+        reverse=True,
+    )
+    if not known:
+        return None
+    bond = next((name for name in known if raw.startswith(name)), None)
+    if bond is None:
+        return None
+    rest = raw[len(bond) :]
+    suffix = ""
+    for item in _BOND_SUFFIXES:
+        if rest.startswith(item):
+            suffix = item
+            rest = rest[len(item) :]
+            break
+    rest = rest.strip(" \t·-—的")
+
+    rank: int | None = None
+    bare_arabic = False
+    name = ""
+    if rest:
+        whole = _split_rank_expression(rest)
+        if whole is not None:
+            rank, _explicit, bare_arabic = whole
+        else:
+            tokens = rest.split()
+            if len(tokens) >= 2:
+                tail = _split_rank_expression(tokens[-1])
+                if tail is not None:
+                    rank, _explicit, bare_arabic = tail
+                    name = " ".join(tokens[:-1]).strip()
+                else:
+                    name = " ".join(tokens).strip()
+            else:
+                # 名字和无空格的「第二名」连写：挽月第二名 / 挽月第2名
+                attached = re.fullmatch(
+                    rf"(?P<name>.+?)(?P<rank>第\s*{_RANK_TOKEN}\s*(?:名次|名|位)?|{_RANK_TOKEN}\s*(?:名次|名|位))",
+                    rest,
+                )
+                if attached:
+                    parsed = _split_rank_expression(attached.group("rank"))
+                    if parsed:
+                        rank, _explicit, bare_arabic = parsed
+                        name = attached.group("name").strip()
+                    else:
+                        name = rest.strip()
+                else:
+                    name = rest.strip()
+
+    leaderboard_form = suffix in _LEADERBOARD_SUFFIXES
+    if name:
+        intent = "record_person"
+        if rank is None:
+            rank = 1
+    elif rank is not None:
+        if suffix in {"排行榜", "排行"} and bare_arabic:
+            intent = "leaderboard"
+        else:
+            intent = "record_global"
+    else:
+        if leaderboard_form:
+            intent = "leaderboard"
+        elif suffix == "盟约":
+            intent = "record_global"
+            rank = 1
+        else:
+            return None
+    return {
+        "bond": bond,
+        "rank": rank,
+        "name": name,
+        "suffix": suffix,
+        "force": force,
+        "intent": intent,
+        "leaderboard_form": leaderboard_form,
+    }
+
+
 def player_bond_games(
     games: list[dict[str, Any]] | None,
     bond_name: str,

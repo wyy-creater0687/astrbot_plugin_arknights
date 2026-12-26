@@ -47,7 +47,7 @@ from ..core.garrison import merge_rows_with_archive
 from ..core.garrison import is_own_command_name
 from ..core.garrison import extract_mention_ids
 from ..core.garrison import mode_label
-from ..core.garrison import parse_bond_query
+from ..core.garrison import parse_bond_command
 from ..core.garrison import player_bond_games
 from ..core.garrison import strip_mention_markup
 from ..core.skland import SklandError
@@ -1095,13 +1095,13 @@ class GarrisonMixin:
         )
     )
     async def show_garrison_bond_game(self, event: AstrMessageEvent):
-        """单人单局战绩：@某人 + 盟约 + 名次，输出类似卫戍战绩的单局卡。
+        """盟约榜战绩卡：支持按全榜名次、角色名/QQ 号或 @ 成员查询单局战绩。
 
-        支持「炎 第一」「炎 一」「炎盟约 1」「炎榜 第一名」「ark炎榜 1」等写法；
-        名次按该盟约在该局里的层数从高到低排（同层按时间由近到远），实时 100 局
-        与历史归档一起参与排序。@ 的对象通过 At 组件、QQ 官方原生 mentions
-        或正文里的 ``<@openid>`` 标记识别（企业机器人必须 @ 机器人才能触发，
-        @ 别人时 botpy 不会生成 At 组件，这里直接读原始 mentions 兜底）。
+        三种写法（QQ 群只需 @ 机器人触发，不用 @ 别人）：
+        * 「炎 第一」「炎榜 1」「炎盟约 一」→ 全榜第 1 名的单局卡；
+        * 「炎榜 挽月」「炎榜 挽月 第二」→ 按角色名 / QQ 号指定的人；
+        * @某人 + 盟约 + 名次 → 先核对 TA 是否全榜第 N 名，否则按 TA 个人第 N 局。
+        实时最近 100 局与历史归档一起参与排名，归档局卡上标「归档」。
         """
         if not getattr(event, "is_at_or_wake_command", False):
             return
@@ -1109,124 +1109,319 @@ class GarrisonMixin:
             event.get_message_str() if hasattr(event, "get_message_str") else ""
         ) or ""
         targets, cleaned = await self._bond_query_targets(event, raw_text)
-        if not targets:
-            return
         known = set(self._load_garrison_bonds())
-        query = parse_bond_query(cleaned, known)
+        query = parse_bond_command(cleaned, known)
         if query is None:
             return
         bond = str(query["bond"])
+        intent = str(query.get("intent") or "")
         rank = query.get("rank")
-        if rank is None:
-            # 「@某人 炎榜」「@某人 炎盟约」没有写名次时默认看第一名（最高一局）；
-            # 只有裸盟约名（连「盟约/榜」都没写）才要求必须写名次。
-            if not query.get("suffix"):
-                return
-            rank = 1
-        rank = int(rank)
-        if rank < 1:
+        name = str(query.get("name") or "").strip()
+        if not targets and intent == "leaderboard":
+            return
+        if not targets and intent == "record_person" and not name:
             return
         logger.debug(
-            "[盟约战绩] targets=%r cleaned=%r query=%r", targets, cleaned[:120], query
-        )
-
-        rows, owner_keys, matched_user_keys = await self._resolve_target_rows(
-            event, targets
+            "[盟约战绩] targets=%r cleaned=%r query=%r",
+            targets,
+            cleaned[:120],
+            query,
         )
         caller_uid = await self._caller_uid(event)
-        now = int(time.time())
-        row = rows[0] if rows else None
-        stale = row is None or now - int(row.get("updated_at") or 0) >= 300
-        if owner_keys and (stale or query.get("force")):
+        if query.get("force"):
+            yield event.plain_result(
+                "正在强制刷新最新战绩（重采全部绑定角色，稍等十几秒）…"
+            )
             try:
                 await self._collect_garrison_rank(
                     force=True,
-                    owner_keys=owner_keys,
                     requester_uid=caller_uid,
+                    ttl=BOND_RANK_CACHE_TTL,
                 )
             except Exception as exc:  # noqa: BLE001 - 刷新失败时退回旧缓存
-                logger.debug("[盟约战绩] 刷新目标战绩失败: %s", exc)
-            rows, owner_keys, matched_user_keys = await self._resolve_target_rows(
-                event, targets
-            )
-            row = rows[0] if rows else None
-        if row is None:
-            yield event.plain_result(
-                "没有找到这位成员绑定的森空岛角色，或该角色还没有卫戍协议数据。\n"
-                "请让 TA 先发送 `/ark绑定` 完成绑定；如果已经绑定，稍后再试一次。"
-            )
-            return
+                logger.debug("[盟约战绩] 强制刷新失败: %s", exc)
 
-        uid = str(row.get("uid") or "")
         cache = self._load_garrison_rank()
-        live_row = cache.get(uid) or row
         archive = self._load_bond_archive()
-        merged = merge_rows_with_archive([live_row], archive)
-        player_row = next(
-            (item for item in merged if str(item.get("uid") or "") == uid),
-            live_row,
-        )
-        picked = player_bond_games(player_row.get("games"), bond)
-        display_name = str(row.get("name") or uid)
-        # 名次口径：先按「全榜同名次」核对——@ 的人正好是全榜第 N 名时，
-        # 输出该名次那一局；否则退回「TA 自己的第 N 局」（个人榜）。
-        # 这样 @张三 炎 第一 永远是他的最高局；@全榜第2名 炎 第二 也能
-        # 拿到他全榜第 2 的那局。
         all_rows = [item for item in cache.values() if isinstance(item, dict)]
         merged_all = merge_rows_with_archive(all_rows, archive)
         global_entries = bond_leaderboard_entries(merged_all, bond)
         global_total = len(global_entries)
-        if not picked and global_total == 0:
+
+        if targets:
+            if rank is None and not query.get("suffix") and not name:
+                return
+            rank = int(rank or 1)
+            if rank < 1:
+                return
+            rows, owner_keys, matched_user_keys = await self._resolve_target_rows(
+                event, targets
+            )
+            row = rows[0] if rows else None
+            now = int(time.time())
+            stale = row is None or now - int(row.get("updated_at") or 0) >= 300
+            if owner_keys and stale and not query.get("force"):
+                try:
+                    await self._collect_garrison_rank(
+                        force=True,
+                        owner_keys=owner_keys,
+                        requester_uid=caller_uid,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("[盟约战绩] 刷新目标战绩失败: %s", exc)
+                rows, owner_keys, matched_user_keys = await self._resolve_target_rows(
+                    event, targets
+                )
+                row = rows[0] if rows else None
+                if row is not None:
+                    cache = self._load_garrison_rank()
+                    archive = self._load_bond_archive()
+                    all_rows = [
+                        item for item in cache.values() if isinstance(item, dict)
+                    ]
+                    merged_all = merge_rows_with_archive(all_rows, archive)
+                    global_entries = bond_leaderboard_entries(merged_all, bond)
+                    global_total = len(global_entries)
+            if row is None:
+                yield event.plain_result(
+                    "没有找到这位成员绑定的森空岛角色，或该角色还没有卫戍协议数据。\n"
+                    "请让 TA 先发送 `/ark绑定` 完成绑定；如果已经绑定，稍后再试一次。"
+                )
+                return
+            uid = str(row.get("uid") or "")
+            live_row = cache.get(uid) or row
+            merged = merge_rows_with_archive([live_row], archive)
+            player_row = next(
+                (item for item in merged if str(item.get("uid") or "") == uid),
+                live_row,
+            )
+            picked = player_bond_games(player_row.get("games"), bond)
+            display_name = str(row.get("name") or uid)
+            selected: tuple[dict[str, Any], dict[str, Any]] | None = None
+            rank_scope = ""
+            if 1 <= rank <= global_total:
+                global_row, global_game, global_hit = global_entries[rank - 1]
+                if str(global_row.get("uid") or "") == uid:
+                    selected = (global_game, global_hit)
+                    rank_scope = "全榜"
+            total = len(picked)
+            if selected is None:
+                if rank > total:
+                    other_name = ""
+                    if 1 <= rank <= global_total:
+                        other_name = str(global_entries[rank - 1][0].get("name") or "")
+                    prefix = (
+                        f"{bond}盟约榜全榜第 {rank} 名是 {other_name}，不是 TA；"
+                        if other_name
+                        else ""
+                    )
+                    suffix = (
+                        f"TA 的「{bond}」盟约战绩共 {total} 局（含归档），没有个人第 {rank} 名。"
+                        if total
+                        else f"TA 还没有「{bond}」盟约的多人终极战绩（含归档）。"
+                    )
+                    yield event.plain_result(prefix + suffix)
+                    return
+                selected = picked[rank - 1]
+                rank_scope = "个人"
+            game, hit = selected
+            selected_global = (
+                rank
+                if rank_scope == "全榜"
+                else next(
+                    (
+                        index
+                        for index, (entry_row, entry_game, _entry_hit) in enumerate(
+                            global_entries, 1
+                        )
+                        if str(entry_row.get("uid") or "") == uid
+                        and int(entry_game.get("ts") or 0) == int(game.get("ts") or 0)
+                    ),
+                    0,
+                )
+            )
+            if rank_scope == "全榜":
+                total = global_total
+            live_ts = {
+                int(item.get("ts") or 0) for item in (live_row.get("games") or [])
+            }
+            archived = int(game.get("ts") or 0) not in live_ts
+            async for result in self._emit_bond_game_card(
+                event,
+                row=row,
+                game=game,
+                hit=hit,
+                bond=bond,
+                rank=rank,
+                total=total,
+                rank_scope=rank_scope,
+                selected_global=selected_global,
+                global_total=global_total,
+                archived=archived,
+            ):
+                yield result
+            return
+
+        # ── 没有 @ 人：按角色名 / QQ 号查某个人，或直接按全榜名次查 ──────────
+        if intent == "record_person" and name:
+            qq_map = self._owner_qq_lookup()
+            matches = self._match_bond_player_rows(merged_all, name, qq_map)
+            if not matches:
+                yield event.plain_result(
+                    f"没有找到叫「{name}」的绑定角色。可以写森空岛角色名（如 挽月#7436）"
+                    "或 QQ 号；也可以直接按全榜名次查，例如 `炎 第一`。"
+                )
+                return
+            if len(matches) > 1:
+                preview = "、".join(
+                    str(item.get("name") or item.get("uid") or "")
+                    for item in matches[:5]
+                )
+                yield event.plain_result(
+                    f"匹配到多个角色：{preview}。请写完整森空岛角色名或 QQ 号。"
+                )
+                return
+            row = matches[0]
+            uid = str(row.get("uid") or "")
+            rank = int(rank or 1)
+            picked = player_bond_games(row.get("games"), bond)
+            total = len(picked)
+            display_name = str(row.get("name") or uid)
+            if not total:
+                yield event.plain_result(
+                    f"{display_name} 还没有「{bond}」盟约的多人终极战绩（含归档）。"
+                )
+                return
+            if rank > total:
+                yield event.plain_result(
+                    f"{display_name} 的「{bond}」盟约战绩共 {total} 局（含归档），"
+                    f"没有个人第 {rank} 名。"
+                )
+                return
+            game, hit = picked[rank - 1]
+            selected_global = next(
+                (
+                    index
+                    for index, (entry_row, entry_game, _entry_hit) in enumerate(
+                        global_entries, 1
+                    )
+                    if str(entry_row.get("uid") or "") == uid
+                    and int(entry_game.get("ts") or 0) == int(game.get("ts") or 0)
+                ),
+                0,
+            )
+            live_row = cache.get(uid) or row
+            live_ts = {
+                int(item.get("ts") or 0) for item in (live_row.get("games") or [])
+            }
+            archived = int(game.get("ts") or 0) not in live_ts
+            async for result in self._emit_bond_game_card(
+                event,
+                row=row,
+                game=game,
+                hit=hit,
+                bond=bond,
+                rank=rank,
+                total=total,
+                rank_scope="个人",
+                selected_global=selected_global,
+                global_total=global_total,
+                archived=archived,
+            ):
+                yield result
+            return
+
+        # record_global：炎 第一 / 炎榜 1 / 炎盟约 一 → 全榜第 N 名的单局卡
+        rank = int(rank or 1)
+        if not global_entries:
+            yield event.plain_result(f"「{bond}」盟约榜暂时没有记录。")
+            return
+        if rank > global_total:
             yield event.plain_result(
-                f"{display_name} 还没有「{bond}」盟约的多人终极战绩（含归档）。"
+                f"「{bond}」盟约榜全榜目前共 {global_total} 条记录，没有第 {rank} 名。"
             )
             return
-        selected: tuple[dict[str, Any], dict[str, Any]] | None = None
-        rank_scope = ""
-        if 1 <= rank <= global_total:
-            global_row, global_game, global_hit = global_entries[rank - 1]
-            if str(global_row.get("uid") or "") == uid:
-                selected = (global_game, global_hit)
-                rank_scope = "全榜"
-        total = len(picked)
-        if selected is None:
-            if rank > total:
-                other_name = ""
-                if 1 <= rank <= global_total:
-                    other_name = str(global_entries[rank - 1][0].get("name") or "")
-                prefix = (
-                    f"{bond}盟约榜全榜第 {rank} 名是 {other_name}，不是 TA；"
-                    if other_name
-                    else ""
-                )
-                suffix = (
-                    f"TA 的「{bond}」盟约战绩共 {total} 局（含归档），没有个人第 {rank} 名。"
-                    if total
-                    else f"TA 还没有「{bond}」盟约的多人终极战绩（含归档）。"
-                )
-                yield event.plain_result(prefix + suffix)
-                return
-            selected = picked[rank - 1]
-            rank_scope = "个人"
-        game, hit = selected
-        selected_global = next(
-            (
-                index
-                for index, (entry_row, entry_game, _entry_hit) in enumerate(
-                    global_entries, 1
-                )
-                if str(entry_row.get("uid") or "") == uid
-                and int(entry_game.get("ts") or 0) == int(game.get("ts") or 0)
-            ),
-            0,
-        )
-        if rank_scope == "全榜":
-            total = global_total
+        global_row, game, hit = global_entries[rank - 1]
+        uid = str(global_row.get("uid") or "")
+        row = cache.get(uid) or global_row
+        live_row = cache.get(uid) or global_row
         live_ts = {
             int(item.get("ts") or 0) for item in (live_row.get("games") or [])
         }
         archived = int(game.get("ts") or 0) not in live_ts
+        async for result in self._emit_bond_game_card(
+            event,
+            row=row,
+            game=game,
+            hit=hit,
+            bond=bond,
+            rank=rank,
+            total=global_total,
+            rank_scope="全榜",
+            selected_global=rank,
+            global_total=global_total,
+            archived=archived,
+        ):
+            yield result
 
+    @staticmethod
+    def _match_bond_player_rows(
+        rows: list[dict[str, Any]] | None,
+        name: str,
+        qq_map: dict[str, str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Find bound roles by 森空岛角色名（可省 #数字）/ QQ 号 / owner。"""
+        needle = str(name or "").strip().lstrip("@").strip()
+        if not needle:
+            return []
+        low = needle.lower()
+        qq_map = qq_map or {}
+        exact: list[dict[str, Any]] = []
+        partial: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for row in rows or []:
+            if not isinstance(row, dict):
+                continue
+            uid = str(row.get("uid") or "")
+            if uid and uid in seen:
+                continue
+            role_name = str(row.get("name") or "").strip()
+            base = re.sub(r"#\d+$", "", role_name).strip()
+            owner = str(row.get("owner") or "").strip()
+            mapped_qq = str(qq_map.get(owner) or "").strip()
+            aliases = {
+                alias
+                for alias in (role_name, base, owner, mapped_qq)
+                if alias
+            }
+            if any(alias.lower() == low for alias in aliases):
+                exact.append(row)
+                if uid:
+                    seen.add(uid)
+            elif low in role_name.lower() or low in base.lower():
+                partial.append(row)
+                if uid:
+                    seen.add(uid)
+        return exact or partial
+
+    async def _emit_bond_game_card(
+        self,
+        event: AstrMessageEvent,
+        *,
+        row: dict[str, Any],
+        game: dict[str, Any],
+        hit: dict[str, Any],
+        bond: str,
+        rank: int,
+        total: int,
+        rank_scope: str,
+        selected_global: int,
+        global_total: int,
+        archived: bool,
+    ):
+        """Render one game record as the 盟约战绩 card (with text fallback)."""
+        uid = str(row.get("uid") or "")
+        display_name = str(row.get("name") or uid)
         raw_detail = game.get("detail") if isinstance(game.get("detail"), dict) else None
         has_detail = raw_detail is not None
         if raw_detail is not None:
@@ -1266,7 +1461,6 @@ class GarrisonMixin:
                 "squad": [],
                 "bonds": legacy_bonds,
             }
-
         qq_map = self._owner_qq_lookup()
         owner_text, owner_is_qq = self._owner_label(
             str(row.get("owner") or ""), qq_map
@@ -1292,13 +1486,12 @@ class GarrisonMixin:
             "archived": archived,
             "has_detail": has_detail,
             "game": detail,
-            "note": "仅多人终极（联合模拟 · 终极难度） · 全榜同名次优先，TA 不在该名次时按 TA 自己的第 N 局 · 含历史归档",
+            "note": "仅多人终极（联合模拟 · 终极难度） · 按该盟约层数从高到低 · 含历史归档",
         }
         image = await self._render("garrison_bond_game.html", {"bond_game": context})
         if image is not None:
             yield event.chain_result([Image.fromFileSystem(str(image))])
             return
-
         lines = [
             (
                 f"{display_name} · {bond}盟约榜 · 全榜第 {rank} 名 / 共 {total} 条"
@@ -1488,13 +1681,20 @@ class GarrisonMixin:
                 cleaned = cleaned[match.end() :].strip()
                 changed = True
         if not found:
-            for name in names:
-                if cleaned.startswith(name):
-                    rest = cleaned[len(name) :].lstrip(" \t,，:：·-—")
-                    if rest:
-                        found.append((mapping[name], name))
-                        cleaned = rest
-                    break
+            # 只有不以盟约名开头时才按「开头是名字」兜底，避免把「炎 第一」
+            # 这类全榜名次查询误当成某位叫「炎」的成员。
+            try:
+                known_bonds = set(self._load_garrison_bonds())
+            except Exception:  # noqa: BLE001
+                known_bonds = set()
+            if not any(cleaned.startswith(bond) for bond in known_bonds):
+                for name in names:
+                    if cleaned.startswith(name):
+                        rest = cleaned[len(name) :].lstrip(" \t,，:：·-—")
+                        if rest:
+                            found.append((mapping[name], name))
+                            cleaned = rest
+                        break
         return found, cleaned
 
     def _bond_roster_keys(self, target_id: str) -> list[str]:
@@ -1616,6 +1816,13 @@ class GarrisonMixin:
         mention_targets, _cleaned = self._extract_bond_mentions(event, raw_text)
         if mention_targets:
             return
+        # 「炎 第一 / 炎榜 1 / 炎榜 挽月 / 炎盟约 一」等单局战绩查询交给
+        # show_garrison_bond_game；只有排行榜形式的「炎排行榜 20 / 炎榜」留在这里。
+        routed = parse_bond_command(
+            strip_mention_markup(raw_text), set(self._load_garrison_bonds())
+        )
+        if routed is not None and routed.get("intent") != "leaderboard":
+            return
         # 结尾加「刷新 / 同步」强制重采，和抽卡分析的习惯一致。
         force = any(word in raw_text for word in ("刷新", "同步"))
         text = re.sub(r"\s*(刷新|同步)\s*$", "", raw_text).strip()
@@ -1646,7 +1853,8 @@ class GarrisonMixin:
             yield event.plain_result(
                 f"没有叫「{bond}」的盟约榜。\n"
                 f"可用的盟约：{names} 等 {len(known)} 个。\n"
-                "用法：`叙拉古排行榜`、`叙拉古榜 20`、`叙拉古榜 刷新`"
+                "用法：`叙拉古榜`（前 10）、`叙拉古排行榜 20`（前 20）、`叙拉古榜 刷新`；"
+                "`叙拉古 第一` / `叙拉古榜 1` 查全榜第 1 名的单局战绩"
             )
             return
         cache = self._load_garrison_rank()

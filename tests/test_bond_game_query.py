@@ -14,6 +14,7 @@ from core.garrison import (  # noqa: E402
     game_bond_rows,
     merge_bond_archive,
     merge_rows_with_archive,
+    parse_bond_command,
     parse_bond_query,
     player_bond_games,
     strip_mention_markup,
@@ -310,3 +311,81 @@ def test_bond_leaderboard_entries_global_order_cross_roles():
         ("111", 100, 90),
     ]
     assert bond_leaderboard_entries(rows, "不存在") == []
+
+
+def test_parse_bond_command_global_rank_without_mentions():
+    for text, rank in (
+        ("炎 第一", 1),
+        ("炎 一", 1),
+        ("炎 1", 1),
+        ("炎 第一名", 1),
+        ("炎 第1名", 1),
+        ("炎盟约 1", 1),
+        ("炎盟约 第一名", 1),
+        ("炎盟约第一", 1),
+        ("炎榜 1", 1),
+        ("炎榜 第5名", 5),
+        ("炎 第 12 名", 12),
+        ("炎排行榜 第一名", 1),
+        ("炎排行榜 第20名", 20),
+        ("炎 第五 刷新", 5),
+    ):
+        command = parse_bond_command(text, KNOWN)
+        assert command is not None, text
+        assert command["bond"] == "炎", text
+        assert command["intent"] == "record_global", text
+        assert command["rank"] == rank, text
+        assert command["name"] == "", text
+    assert parse_bond_command("炎 第五 刷新", KNOWN)["force"] is True
+
+
+def test_parse_bond_command_keeps_top_n_leaderboard_forms():
+    for text in ("炎榜", "炎排行榜", "炎排行", "炎排行榜 20", "炎排行 20", "炎榜 刷新"):
+        command = parse_bond_command(text, KNOWN)
+        assert command is not None, text
+        assert command["intent"] == "leaderboard", text
+    assert parse_bond_command("炎排行榜 20", KNOWN)["rank"] == 20
+    assert parse_bond_command("炎排行榜 20", KNOWN)["force"] is False
+    assert parse_bond_command("炎榜 刷新", KNOWN)["force"] is True
+    # 「炎盟约」没有名次也没有榜/排行：默认全榜第 1 名
+    bare = parse_bond_command("炎盟约", KNOWN)
+    assert bare["intent"] == "record_global" and bare["rank"] == 1
+
+
+def test_parse_bond_command_person_by_name_or_qq():
+    command = parse_bond_command("炎榜 挽月", KNOWN)
+    assert command["intent"] == "record_person"
+    assert command["name"] == "挽月"
+    assert command["rank"] == 1
+
+    command = parse_bond_command("炎榜 挽月 第二", KNOWN)
+    assert command["intent"] == "record_person"
+    assert command["name"] == "挽月"
+    assert command["rank"] == 2
+
+    command = parse_bond_command("炎榜 挽月第二名", KNOWN)
+    assert command["intent"] == "record_person"
+    assert command["name"] == "挽月"
+    assert command["rank"] == 2
+
+    # 角色名里的 #7730 不能被当成名次
+    command = parse_bond_command("炎榜 二阶堂血狼破蛆#7730", KNOWN)
+    assert command["intent"] == "record_person"
+    assert command["name"] == "二阶堂血狼破蛆#7730"
+    assert command["rank"] == 1
+
+    command = parse_bond_command("炎榜 二阶堂血狼破蛆#7730 第三名", KNOWN)
+    assert command["intent"] == "record_person"
+    assert command["name"] == "二阶堂血狼破蛆#7730"
+    assert command["rank"] == 3
+
+    command = parse_bond_command("炎 2902413293", KNOWN)
+    assert command["intent"] == "record_person"
+    assert command["name"] == "2902413293"
+    assert command["rank"] == 1
+
+
+def test_parse_bond_command_rejects_bare_bond_or_unknown():
+    assert parse_bond_command("炎", KNOWN) is None
+    assert parse_bond_command("不存在 第一", KNOWN) is None
+    assert parse_bond_command("今天吃什么", KNOWN) is None
