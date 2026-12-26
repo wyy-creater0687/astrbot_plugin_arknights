@@ -323,8 +323,10 @@ def test_parse_bond_command_global_rank_without_mentions():
         ("炎盟约 1", 1),
         ("炎盟约 第一名", 1),
         ("炎盟约第一", 1),
-        ("炎榜 1", 1),
+        ("炎榜 第一", 1),
+        ("炎榜 第一名", 1),
         ("炎榜 第5名", 5),
+        ("炎榜 5名", 5),
         ("炎 第 12 名", 12),
         ("炎排行榜 第一名", 1),
         ("炎排行榜 第20名", 20),
@@ -340,10 +342,23 @@ def test_parse_bond_command_global_rank_without_mentions():
 
 
 def test_parse_bond_command_keeps_top_n_leaderboard_forms():
-    for text in ("炎榜", "炎排行榜", "炎排行", "炎排行榜 20", "炎排行 20", "炎榜 刷新"):
+    for text in (
+        "炎榜",
+        "炎排行榜",
+        "炎排行",
+        "炎榜 1",
+        "炎榜 20",
+        "炎排行榜 1",
+        "炎排行榜 20",
+        "炎排行 20",
+        "炎榜 刷新",
+    ):
         command = parse_bond_command(text, KNOWN)
         assert command is not None, text
         assert command["intent"] == "leaderboard", text
+    assert parse_bond_command("炎榜 1", KNOWN)["rank"] == 1
+    assert parse_bond_command("炎榜 20", KNOWN)["rank"] == 20
+    assert parse_bond_command("炎排行榜 1", KNOWN)["rank"] == 1
     assert parse_bond_command("炎排行榜 20", KNOWN)["rank"] == 20
     assert parse_bond_command("炎排行榜 20", KNOWN)["force"] is False
     assert parse_bond_command("炎榜 刷新", KNOWN)["force"] is True
@@ -383,6 +398,12 @@ def test_parse_bond_command_person_by_name_or_qq():
     assert command["intent"] == "record_person"
     assert command["name"] == "2902413293"
     assert command["rank"] == 1
+
+    # 不带「榜」也能按名字查
+    for text in ("炎 挽月", "炎盟约 挽月", "炎盟约 挽月 第二"):
+        command = parse_bond_command(text, KNOWN)
+        assert command["intent"] == "record_person", text
+        assert command["name"] == "挽月", text
 
 
 def test_parse_bond_command_rejects_bare_bond_or_unknown():

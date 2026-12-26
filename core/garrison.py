@@ -1980,9 +1980,9 @@ def _split_rank_expression(token: Any) -> tuple[int, bool, bool] | None:
 
     ``explicit_marker`` is true when the user wrote Chinese numerals / 第 / 名 / 位
     (e.g. 第一, 第1名, 1名, 一); ``bare_arabic`` is true only for a plain Arabic
-    number like ``1``. That distinction keeps ``炎排行榜 20`` as the old
-    "show top 20" leaderboard form while ``炎榜 1`` / ``炎 1`` query the
-    single game at that rank.
+    number like ``1``. That distinction keeps ``炎榜 20`` / ``炎排行榜 20`` as
+    the old "show top 20" leaderboard form while ``炎 1`` / ``炎盟约 1`` /
+    ``炎榜 第一`` query the single game at that rank.
     """
     raw = str(token or "").strip()
     if not raw:
@@ -2017,8 +2017,10 @@ def parse_bond_command(
 
     * ``炎 第一`` / ``炎 一`` / ``炎 1`` / ``炎 第一名`` / ``炎盟约 1`` /
       ``炎榜 1`` → ``record_global``: 全榜第 N 名的那一局（无需 @ 人）。
-    * ``炎排行榜 20`` / ``炎排行 第二``?  Arabic number after 排行榜/排行 stays
-      the old ``leaderboard`` top-N form; Chinese / 第N名 is always a record.
+    * ``炎榜 20`` / ``炎排行榜 20`` / ``炎排行 20`` → ``leaderboard``: 原来的
+      前 N 名榜单（「榜 / 排行 / 排行榜」后跟纯阿拉伯数字都算条数）。
+    * ``炎榜 第一`` / ``炎榜 第5名`` 或 ``炎 1`` / ``炎盟约 1`` → 单局战绩卡；
+      中文数字 / 第N名 / 第N位是明确的名次写法，不会被当成榜单条数。
     * ``炎榜 挽月`` / ``炎榜 挽月 第二`` → ``record_person``: 按角色名/QQ号
       指定的人，默认 TA 自己的第 1 局（个人排序）。
     * ``炎榜`` / ``炎排行榜`` (no number/name) → ``leaderboard`` old top-N.
@@ -2097,7 +2099,7 @@ def parse_bond_command(
         if rank is None:
             rank = 1
     elif rank is not None:
-        if suffix in {"排行榜", "排行"} and bare_arabic:
+        if suffix in {"排行榜", "排行", "榜"} and bare_arabic:
             intent = "leaderboard"
         else:
             intent = "record_global"
