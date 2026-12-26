@@ -2006,6 +2006,32 @@ def player_bond_games(
     return picked
 
 
+def bond_leaderboard_entries(
+    rows: list[dict[str, Any]] | None,
+    bond_name: str,
+) -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]:
+    """Global 盟约榜 entries for one bond: ``(row, game, hit)`` in rank order.
+
+    与 ``/ark<盟约>排行榜`` 一致：跨角色把所有含该盟约的局按层数降序、同层
+    时间由近到远排；同一角色多局各占一行。用于核对「@的人是否正好是全榜
+    第 N 名」。
+    """
+    entries: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        for game, hit in player_bond_games(row.get("games"), bond_name):
+            entries.append((row, game, hit))
+    entries.sort(
+        key=lambda item: (
+            -_safe_int(item[2].get("layer")),
+            -_safe_int(item[1].get("ts")),
+            str(item[0].get("uid") or ""),
+        )
+    )
+    return entries
+
+
 # ── 指令名与盟约名的消歧 ────────────────────────────────────────────────────
 # 「xx榜」既是盟约榜的裸写法（叙拉古榜），也可能撞上本插件自己的指令名
 # （连胜榜）。AstrBot 会把同一条消息同时喂给 CommandFilter 和这个正则，于是

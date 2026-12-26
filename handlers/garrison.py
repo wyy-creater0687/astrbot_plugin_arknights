@@ -20,6 +20,7 @@ from ..core.garrison import GarrisonError
 from ..core.garrison import MAX_HISTORY
 from ..core.garrison import build_context
 from ..core.garrison import build_maps
+from ..core.garrison import bond_leaderboard_entries
 from ..core.garrison import difficulty_label
 from ..core.garrison import build_note_context as build_garrison_note_context
 from ..core.garrison import advance_streak
@@ -1159,26 +1160,68 @@ class GarrisonMixin:
         uid = str(row.get("uid") or "")
         cache = self._load_garrison_rank()
         live_row = cache.get(uid) or row
-        merged = merge_rows_with_archive([live_row], self._load_bond_archive())
+        archive = self._load_bond_archive()
+        merged = merge_rows_with_archive([live_row], archive)
         player_row = next(
             (item for item in merged if str(item.get("uid") or "") == uid),
             live_row,
         )
         picked = player_bond_games(player_row.get("games"), bond)
-        total = len(picked)
         display_name = str(row.get("name") or uid)
-        if not total:
+        # 名次口径：先按「全榜同名次」核对——@ 的人正好是全榜第 N 名时，
+        # 输出该名次那一局；否则退回「TA 自己的第 N 局」（个人榜）。
+        # 这样 @张三 炎 第一 永远是他的最高局；@全榜第2名 炎 第二 也能
+        # 拿到他全榜第 2 的那局。
+        all_rows = [item for item in cache.values() if isinstance(item, dict)]
+        merged_all = merge_rows_with_archive(all_rows, archive)
+        global_entries = bond_leaderboard_entries(merged_all, bond)
+        global_total = len(global_entries)
+        if not picked and global_total == 0:
             yield event.plain_result(
                 f"{display_name} 还没有「{bond}」盟约的多人终极战绩（含归档）。"
             )
             return
-        if rank > total:
-            yield event.plain_result(
-                f"{display_name} 的「{bond}」盟约战绩共 {total} 局（含归档），"
-                f"没有第 {rank} 名。"
-            )
-            return
-        game, hit = picked[rank - 1]
+        selected: tuple[dict[str, Any], dict[str, Any]] | None = None
+        rank_scope = ""
+        if 1 <= rank <= global_total:
+            global_row, global_game, global_hit = global_entries[rank - 1]
+            if str(global_row.get("uid") or "") == uid:
+                selected = (global_game, global_hit)
+                rank_scope = "全榜"
+        total = len(picked)
+        if selected is None:
+            if rank > total:
+                other_name = ""
+                if 1 <= rank <= global_total:
+                    other_name = str(global_entries[rank - 1][0].get("name") or "")
+                prefix = (
+                    f"{bond}盟约榜全榜第 {rank} 名是 {other_name}，不是 TA；"
+                    if other_name
+                    else ""
+                )
+                suffix = (
+                    f"TA 的「{bond}」盟约战绩共 {total} 局（含归档），没有个人第 {rank} 名。"
+                    if total
+                    else f"TA 还没有「{bond}」盟约的多人终极战绩（含归档）。"
+                )
+                yield event.plain_result(prefix + suffix)
+                return
+            selected = picked[rank - 1]
+            rank_scope = "个人"
+        game, hit = selected
+        selected_global = next(
+            (
+                index
+                for index, (entry_row, entry_game, _entry_hit) in enumerate(
+                    global_entries, 1
+                )
+                if str(entry_row.get("uid") or "") == uid
+                and int(entry_game.get("ts") or 0) == int(game.get("ts") or 0)
+            ),
+            0,
+        )
+        if rank_scope == "全榜":
+            total = global_total
         live_ts = {
             int(item.get("ts") or 0) for item in (live_row.get("games") or [])
         }
@@ -1235,6 +1278,9 @@ class GarrisonMixin:
             "bond_kind": str(hit.get("kind") or ""),
             "ordinal": rank,
             "total": total,
+            "rank_scope": rank_scope,
+            "global_ordinal": selected_global,
+            "global_total": global_total,
             "player": {
                 "name": display_name,
                 "uid": uid,
@@ -1246,7 +1292,7 @@ class GarrisonMixin:
             "archived": archived,
             "has_detail": has_detail,
             "game": detail,
-            "note": "仅多人终极（联合模拟 · 终极难度） · 按该盟约层数从高到低排名 · 含历史归档",
+            "note": "仅多人终极（联合模拟 · 终极难度） · 全榜同名次优先，TA 不在该名次时按 TA 自己的第 N 局 · 含历史归档",
         }
         image = await self._render("garrison_bond_game.html", {"bond_game": context})
         if image is not None:
@@ -1254,7 +1300,12 @@ class GarrisonMixin:
             return
 
         lines = [
-            f"{display_name} · {bond}盟约榜第 {rank} 名 / 共 {total} 局"
+            (
+                f"{display_name} · {bond}盟约榜 · 全榜第 {rank} 名 / 共 {total} 条"
+                if rank_scope == "全榜"
+                else f"{display_name} · {bond}盟约榜 · TA个人第 {rank} 名 / 共 {total} 局"
+                + (f"（全榜第 {selected_global} 名）" if selected_global else "")
+            )
             + (" · 归档" if archived else ""),
             f"{detail.get('title')} · {detail.get('pass_round') or '-'} "
             f"{detail.get('mode')} · {detail.get('strategy_name') or '—'} · "
