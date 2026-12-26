@@ -275,11 +275,24 @@ def test_player_bond_games_order_includes_archive_and_live():
 
 def test_player_bond_games_skips_games_without_bond():
     games = [
-        {"ts": 1, "bonds": [{"name": "炎", "layer": 10}]},
-        {"ts": 2, "bonds": [{"name": "谢拉格", "layer": 99}]},
+        {"ts": 1, "success": True, "bonds": [{"name": "炎", "layer": 10}]},
+        {"ts": 2, "success": True, "bonds": [{"name": "谢拉格", "layer": 99}]},
     ]
     picked = player_bond_games(games, "炎")
     assert [g["ts"] for g, _ in picked] == [1]
+
+
+def test_failed_games_never_enter_bond_rows_or_queries():
+    rec = _raw_record(ts=1000, success=False, layer=999)
+    assert game_bond_rows([rec], MAPS) == []
+    picked = player_bond_games(
+        [
+            {"ts": 1, "success": False, "bonds": [{"name": "炎", "layer": 999}]},
+            {"ts": 2, "success": True, "bonds": [{"name": "炎", "layer": 100}]},
+        ],
+        "炎",
+    )
+    assert [(g["ts"], hit["layer"]) for g, hit in picked] == [(2, 100)]
 
 
 def test_bond_leaderboard_entries_global_order_cross_roles():
@@ -288,17 +301,17 @@ def test_bond_leaderboard_entries_global_order_cross_roles():
             "uid": "111",
             "name": "甲",
             "games": [
-                {"ts": 100, "bonds": [{"name": "炎", "layer": 90}]},
-                {"ts": 300, "bonds": [{"name": "炎", "layer": 120}]},
+                {"ts": 100, "success": True, "bonds": [{"name": "炎", "layer": 90}]},
+                {"ts": 300, "success": True, "bonds": [{"name": "炎", "layer": 120}]},
             ],
         },
         {
             "uid": "222",
             "name": "乙",
             "games": [
-                {"ts": 200, "bonds": [{"name": "炎", "layer": 150}]},
-                {"ts": 400, "bonds": [{"name": "炎", "layer": 120}]},
-                {"ts": 500, "bonds": [{"name": "谢拉格", "layer": 999}]},
+                {"ts": 200, "success": True, "bonds": [{"name": "炎", "layer": 150}]},
+                {"ts": 400, "success": True, "bonds": [{"name": "炎", "layer": 120}]},
+                {"ts": 500, "success": True, "bonds": [{"name": "谢拉格", "layer": 999}]},
             ],
         },
     ]

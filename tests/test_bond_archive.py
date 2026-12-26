@@ -200,7 +200,7 @@ def test_dirty_archive_entries_are_dropped_on_merge():
 
 
 def test_lost_games_are_not_archived():
-    """输掉的局没有比较意义，不进归档；但它在榜上占排名。"""
+    """输掉的局不上盟约榜，也不进归档。"""
     lost = game(100, 300)
     lost["success"] = False
     won = game(200, 280)
@@ -248,7 +248,7 @@ def test_legacy_archive_without_mode_is_dropped():
 
 
 def test_live_rows_rank_against_archived_records():
-    """归档老局要和缓存里全部对局（含输局）一起排名；不是自身最高的老局掉出前 50 就删，自身最高留着。"""
+    """归档老局要和缓存里全部通关局一起排名；不是自身最高的老局掉出前 50 就删，自身最高留着。"""
     archive = {}
     old = game(10, 100)   # 之后掉出前 50，也不是自身最高 -> 应删除
     best = game(5, 155)   # uid 111 的自身最高（也在前 50）-> 留着
@@ -257,14 +257,29 @@ def test_live_rows_rank_against_archived_records():
     live = []
     for i in range(50):
         g = game(1000 + i, 101 + i, bond="叙拉古")
-        if i % 2 == 0:
-            g["success"] = False  # 输局照样上盟约榜、占前 50 名额
         live.append(g)
     merge_bond_archive(archive, [row(uid="222", games=live)])
     layers = archive_layers(archive)
     assert 100 not in layers, "100 层被 50 局更高的对局挤出前 50，归档里应删掉"
-    # 155 是 uid 111 的自身最高；uid 222 只有赢局进归档（都是自身最高）
-    assert layers == sorted([155] + list(range(102, 151, 2)))
+    # 155 是 uid 111 的自身最高；uid 222 的 50 局赢局里前 49 名进全榜前 50
+    assert layers == sorted([155] + list(range(102, 151)))
+
+
+def test_failed_games_do_not_rank_or_occupy_archive_slots():
+    """失败局不上榜、不占前 50 名额，也不能把归档里的通关局挤掉。"""
+    archive = {}
+    old = game(10, 100, bond="叙拉古")
+    best = game(5, 155, bond="叙拉古")
+    merge_bond_archive(archive, [row(uid="111", games=[old, best])])
+    failed = []
+    for i in range(60):
+        g = game(2000 + i, 800 + i, bond="叙拉古")
+        g["success"] = False
+        failed.append(g)
+    merge_bond_archive(archive, [row(uid="222", games=failed)])
+    layers = sorted(archive_layers(archive))
+    assert layers == [100, 155]
+    assert 800 not in layers and 859 not in layers
 
 
 def test_prune_removes_whole_game_when_all_bonds_drop_out():

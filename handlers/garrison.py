@@ -1954,6 +1954,7 @@ class GarrisonMixin:
             int(game.get("ts") or 0)
             for row in rows
             for game in row.get("games") or []
+            if game.get("success") is True
         }
         # 当前 100 局 ∪ 历史归档：老的高分局被挤出 100 局窗口后依然在榜上。
         rows = merge_rows_with_archive(rows, self._load_bond_archive())
@@ -1961,6 +1962,8 @@ class GarrisonMixin:
         picked: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
         for row in rows:
             for game in row.get("games") or []:
+                if game.get("success") is not True:
+                    continue
                 bonds = [
                     normalize_bond_entry(entry)
                     for entry in (game.get("bonds") or [])

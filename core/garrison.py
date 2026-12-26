@@ -1226,9 +1226,14 @@ def game_bond_rows(
     Returns:
         Rows with ``bonds`` (every stacked bond), ``strategy``,
         ``strategy_icon``, ``success``, ``start`` and ``ts``.
+
+    Only successful runs (``completeState == 1``) are kept: failed games never
+    enter the bond leaderboard, archive or single-game query.
     """
     rows: list[dict[str, Any]] = []
     for record in _only_difficulty(records, difficulty, mode):
+        if _safe_int(record.get("completeState")) != 1:
+            continue
         bonds = _bond_layers(record, maps)
         if not bonds:
             continue
@@ -1578,10 +1583,11 @@ def _is_archivable_game(game: dict[str, Any]) -> bool:
 
 
 def _is_rankable_game(game: dict[str, Any]) -> bool:
-    """能上盟约榜的局：多人终极（输赢都上，有盟约记录就参与排名）。"""
+    """能上盟约榜的局：多人终极 + 通关（失败局不上榜）。"""
     return (
         str(game.get("modeType") or "") == ULTIMATE_MODE
         and str(game.get("modeDifficulty") or "") == ULTIMATE_DIFFICULTY
+        and game.get("success") is True
         and any(str(bond.get("name") or "") for bond in game.get("bonds") or [])
     )
 
@@ -1593,8 +1599,8 @@ def _prune_archive_to_top(
 ) -> int:
     """按「各盟约榜前 top_n 名 ∪ 每个角色自身最高」裁剪归档（就地修改），返回删掉的记录条数。
 
-    对局池 = 归档里的有效局 ∪ ``live_rows`` 里每一局可上盟约榜的局（多人终极，输赢
-    都算），同 ``(uid, ts)`` 去重，实时数据优先（旧归档条目能被新 schema 刷新）。
+    对局池 = 归档里的有效局 ∪ ``live_rows`` 里每一局可上盟约榜的局（多人终极 + 通关，
+    失败局不上榜也不占前 N 名额），同 ``(uid, ts)`` 去重，实时数据优先。
     每个盟约保留：
 
     * 全榜前 ``top_n`` 名（layer 降序、同值新的在前、再按 uid；零层盟约同值靠时间）；
@@ -2137,6 +2143,9 @@ def player_bond_games(
     picked: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for game in games or []:
         if not isinstance(game, dict):
+            continue
+        # 失败局不上榜，也不参与盟约榜战绩查询（旧缓存里可能残留，统一在这里挡掉）。
+        if game.get("success") is not True:
             continue
         bonds = [
             normalize_bond_entry(entry) for entry in (game.get("bonds") or [])
