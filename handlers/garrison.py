@@ -2016,6 +2016,7 @@ class GarrisonMixin:
                 {
                     "rank": index,
                     "name": str(row.get("name") or uid),
+                    "uid": uid,
                     "uid_tail": uid[-4:] if len(uid) > 4 else uid,
                     "owner": owner_text,
                     "owner_is_qq": owner_is_qq,
@@ -2053,7 +2054,7 @@ class GarrisonMixin:
             lines = [f"{bond}榜 · 共 {len(entries)} 局"]
             lines.extend(
                 f"{row['rank']}. {row['name']} · {bond_display_text(row['main'])}"
-                f"（{row['time']}）"
+                f"（{row['time']}） · uid {row['uid']}"
                 for row in entries
             )
             yield event.plain_result("\n".join(lines))
