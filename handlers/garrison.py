@@ -1105,12 +1105,36 @@ class GarrisonMixin:
         * @某人 + 盟约 + 名次 → 先核对 TA 是否全榜第 N 名，否则按 TA 个人第 N 局。
         实时最近 100 局与历史归档一起参与排名，归档局卡上标「归档」。
         """
-        if not getattr(event, "is_at_or_wake_command", False):
-            return
+        woken = bool(getattr(event, "is_at_or_wake_command", False))
         raw_text = (
             event.get_message_str() if hasattr(event, "get_message_str") else ""
         ) or ""
+        if not woken:
+            # QQ 官方机器人的「@机器人」事件会丢掉消息里 @ 的其他人；但全量群消息
+            # （没 @ 机器人）会正常带 At 组件。所以允许「不 @ 机器人，直接 @ 对方 +
+            # 盟约榜」：只要有真实 @ 他人就继续，没有就退场，不抢普通聊天。
+            try:
+                segments = event.get_messages()
+            except Exception:  # noqa: BLE001
+                segments = []
+            self_id = ""
+            try:
+                self_id = str(event.get_self_id() or "").strip().lower()
+            except Exception:  # noqa: BLE001
+                self_id = ""
+            has_other_at = False
+            for segment in segments or []:
+                if not isinstance(segment, At):
+                    continue
+                qq_value = str(getattr(segment, "qq", "") or "").strip().lower()
+                if qq_value and qq_value not in {"qq_official", "all", "everyone", self_id}:
+                    has_other_at = True
+                    break
+            if not has_other_at:
+                return
         targets, cleaned = await self._bond_query_targets(event, raw_text)
+        if not woken and not targets:
+            return
         known = set(self._load_garrison_bonds())
         query = parse_bond_command(cleaned, known)
         if query is None and targets:
