@@ -396,7 +396,7 @@
             {% if bond_game.rank_scope == '全榜' %}
             {{ bond_game.bond_name }}盟约榜 · 全榜第{{ bond_game.ordinal }}名 / 共{{ bond_game.global_total }}条
             {% else %}
-            {{ bond_game.bond_name }}盟约榜 · TA个人第{{ bond_game.ordinal }}名 / 共{{ bond_game.total }}局{% if bond_game.global_ordinal %} · 全榜第{{ bond_game.global_ordinal }}名{% endif %}
+            {{ bond_game.bond_name }}盟约榜 · TA榜内第{{ bond_game.ordinal }}名 / 共{{ bond_game.total }}局{% if bond_game.global_ordinal %} · 全榜第{{ bond_game.global_ordinal }}名{% endif %}
             {% endif %}
           </span>
         </div>
@@ -478,7 +478,7 @@
       </div>
 
       <div class="bg-foot">
-        数据来源：森空岛卫戍协议接口 · 仅统计多人终极（联合模拟 · 终极难度） · 按该盟约自己的层数从高到低排序（同层按对局时间由近到远） · 实时战绩与历史归档一起参与排名 · 同一角色多局分别上榜 · 只写名次=全榜同名次；写角色名=按该角色个人排序；@ 某人时先核对全榜同名次，不在则按个人第 N 局
+        数据来源：森空岛卫戍协议接口 · 仅统计多人终极（联合模拟 · 终极难度） · 按该盟约自己的层数从高到低排序（同层按对局时间由近到远） · 实时战绩与历史归档一起参与排名，只展示各盟约榜前 50 名内在榜的局（榜外个人最高不展示） · 只写名次=全榜同名次；写角色名=按该角色榜内个人排序；@ 某人时先核对全榜同名次，不在则按个人榜内第 N 局
       </div>
     </div>
   </body>

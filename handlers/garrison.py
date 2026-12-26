@@ -1172,6 +1172,10 @@ class GarrisonMixin:
         merged_all = merge_rows_with_archive(all_rows, archive)
         global_entries = bond_leaderboard_entries(merged_all, bond)
         global_total = len(global_entries)
+        # 「在榜」= 盟约榜前 BOND_RANK_MAX（50）名内；个人最高但掉出前 50 的
+        # 归档记录（便签历史最高用）不再作为在榜战绩展示。
+        board_entries = global_entries[:BOND_RANK_MAX]
+        board_total = len(board_entries)
 
         if targets:
             if rank is None and not query.get("suffix") and not name:
@@ -1207,6 +1211,8 @@ class GarrisonMixin:
                     merged_all = merge_rows_with_archive(all_rows, archive)
                     global_entries = bond_leaderboard_entries(merged_all, bond)
                     global_total = len(global_entries)
+                    board_entries = global_entries[:BOND_RANK_MAX]
+                    board_total = len(board_entries)
             if row is None:
                 yield event.plain_result(
                     "没有找到这位成员绑定的森空岛角色，或该角色还没有卫戍协议数据。\n"
@@ -1215,39 +1221,44 @@ class GarrisonMixin:
                 return
             uid = str(row.get("uid") or "")
             live_row = cache.get(uid) or row
-            merged = merge_rows_with_archive([live_row], archive)
-            player_row = next(
-                (item for item in merged if str(item.get("uid") or "") == uid),
-                live_row,
-            )
-            picked = player_bond_games(player_row.get("games"), bond)
             display_name = str(row.get("name") or uid)
+            # 只看该角色在「该盟约前 50 名」榜内的记录；个人最高若在榜外不展示。
+            onboard = [
+                entry
+                for entry in board_entries
+                if str(entry[0].get("uid") or "") == uid
+            ]
+            total = len(onboard)
             selected: tuple[dict[str, Any], dict[str, Any]] | None = None
             rank_scope = ""
-            if 1 <= rank <= global_total:
-                global_row, global_game, global_hit = global_entries[rank - 1]
+            if 1 <= rank <= board_total:
+                global_row, global_game, global_hit = board_entries[rank - 1]
                 if str(global_row.get("uid") or "") == uid:
                     selected = (global_game, global_hit)
                     rank_scope = "全榜"
-            total = len(picked)
             if selected is None:
                 if rank > total:
+                    if not total:
+                        yield event.plain_result(
+                            f"{display_name} 目前不在「{bond}」盟约榜前 {BOND_RANK_MAX} 名内，"
+                            "没有在榜的局。"
+                        )
+                        return
                     other_name = ""
-                    if 1 <= rank <= global_total:
-                        other_name = str(global_entries[rank - 1][0].get("name") or "")
+                    if 1 <= rank <= board_total:
+                        other_name = str(board_entries[rank - 1][0].get("name") or "")
                     prefix = (
                         f"{bond}盟约榜全榜第 {rank} 名是 {other_name}，不是 TA；"
                         if other_name
                         else ""
                     )
-                    suffix = (
-                        f"TA 的「{bond}」盟约战绩共 {total} 局（含归档），没有个人第 {rank} 名。"
-                        if total
-                        else f"TA 还没有「{bond}」盟约的多人终极战绩（含归档）。"
+                    yield event.plain_result(
+                        prefix
+                        + f"TA 在「{bond}」盟约榜前 {BOND_RANK_MAX} 内共有 {total} 局在榜记录，"
+                        f"没有个人第 {rank} 局。"
                     )
-                    yield event.plain_result(prefix + suffix)
                     return
-                selected = picked[rank - 1]
+                selected = (onboard[rank - 1][1], onboard[rank - 1][2])
                 rank_scope = "个人"
             game, hit = selected
             selected_global = (
@@ -1257,7 +1268,7 @@ class GarrisonMixin:
                     (
                         index
                         for index, (entry_row, entry_game, _entry_hit) in enumerate(
-                            global_entries, 1
+                            board_entries, 1
                         )
                         if str(entry_row.get("uid") or "") == uid
                         and int(entry_game.get("ts") or 0) == int(game.get("ts") or 0)
@@ -1266,7 +1277,7 @@ class GarrisonMixin:
                 )
             )
             if rank_scope == "全榜":
-                total = global_total
+                total = board_total
             live_ts = {
                 int(item.get("ts") or 0) for item in (live_row.get("games") or [])
             }
@@ -1309,26 +1320,31 @@ class GarrisonMixin:
             row = matches[0]
             uid = str(row.get("uid") or "")
             rank = int(rank or 1)
-            picked = player_bond_games(row.get("games"), bond)
-            total = len(picked)
+            onboard = [
+                entry
+                for entry in board_entries
+                if str(entry[0].get("uid") or "") == uid
+            ]
+            total = len(onboard)
             display_name = str(row.get("name") or uid)
             if not total:
                 yield event.plain_result(
-                    f"{display_name} 还没有「{bond}」盟约的多人终极战绩（含归档）。"
+                    f"{display_name} 目前不在「{bond}」盟约榜前 {BOND_RANK_MAX} 名内，"
+                    "没有在榜的局。"
                 )
                 return
             if rank > total:
                 yield event.plain_result(
-                    f"{display_name} 的「{bond}」盟约战绩共 {total} 局（含归档），"
-                    f"没有个人第 {rank} 名。"
+                    f"{display_name} 在「{bond}」盟约榜前 {BOND_RANK_MAX} 内共有 {total} 局在榜记录，"
+                    f"没有个人第 {rank} 局。"
                 )
                 return
-            game, hit = picked[rank - 1]
+            game, hit = onboard[rank - 1][1], onboard[rank - 1][2]
             selected_global = next(
                 (
                     index
                     for index, (entry_row, entry_game, _entry_hit) in enumerate(
-                        global_entries, 1
+                        board_entries, 1
                     )
                     if str(entry_row.get("uid") or "") == uid
                     and int(entry_game.get("ts") or 0) == int(game.get("ts") or 0)
@@ -1358,15 +1374,16 @@ class GarrisonMixin:
 
         # record_global：炎 第一 / 炎榜 1 / 炎盟约 一 → 全榜第 N 名的单局卡
         rank = int(rank or 1)
-        if not global_entries:
+        if not board_entries:
             yield event.plain_result(f"「{bond}」盟约榜暂时没有记录。")
             return
-        if rank > global_total:
+        if rank > board_total:
             yield event.plain_result(
-                f"「{bond}」盟约榜全榜目前共 {global_total} 条记录，没有第 {rank} 名。"
+                f"「{bond}」盟约榜只展示前 {BOND_RANK_MAX} 名，没有第 {rank} 名"
+                f"（全榜共 {global_total} 条记录）。"
             )
             return
-        global_row, game, hit = global_entries[rank - 1]
+        global_row, game, hit = board_entries[rank - 1]
         uid = str(global_row.get("uid") or "")
         row = cache.get(uid) or global_row
         live_row = cache.get(uid) or global_row
@@ -1381,7 +1398,7 @@ class GarrisonMixin:
             hit=hit,
             bond=bond,
             rank=rank,
-            total=global_total,
+            total=board_total,
             rank_scope="全榜",
             selected_global=rank,
             global_total=global_total,
@@ -1511,7 +1528,7 @@ class GarrisonMixin:
             "archived": archived,
             "has_detail": has_detail,
             "game": detail,
-            "note": "仅多人终极（联合模拟 · 终极难度） · 按该盟约层数从高到低 · 含历史归档",
+            "note": "仅多人终极（联合模拟 · 终极难度） · 按该盟约层数从高到低 · 只展示前50名在榜 · 含历史归档",
         }
         image = await self._render("garrison_bond_game.html", {"bond_game": context})
         if image is not None:
@@ -1521,7 +1538,7 @@ class GarrisonMixin:
             (
                 f"{display_name} · {bond}盟约榜 · 全榜第 {rank} 名 / 共 {total} 条"
                 if rank_scope == "全榜"
-                else f"{display_name} · {bond}盟约榜 · TA个人第 {rank} 名 / 共 {total} 局"
+                else f"{display_name} · {bond}盟约榜 · TA榜内第 {rank} 名 / 共 {total} 局"
                 + (f"（全榜第 {selected_global} 名）" if selected_global else "")
             )
             + (" · 归档" if archived else ""),
