@@ -71,6 +71,13 @@ import re
 import sqlite3
 import time
 
+# 盟约战绩查询的入口正则（AstrBot RegexFilter 用 search 匹配）：
+# 必须覆盖 @ 放在榜后 / 名字放在榜后的写法，否则事件根本不会进处理器。
+BOND_GAME_QUERY_RE = re.compile(
+    r"(?:盟约|排行榜|排行|榜)(?:\s*@\S+|\s+[^\s]{1,20}|<[^>]+>)?\s*$"
+    r"|(?:第\s*)?(?:\d+|[零〇一二两三四五六七八九十百]+)\s*(?:名次|名|位)?\s*$"
+)
+
 
 class GarrisonMixin:
     def _load_garrison_best(self) -> dict[str, int]:
@@ -1088,12 +1095,7 @@ class GarrisonMixin:
         ):
             yield item
 
-    @filter.regex(
-        re.compile(
-            r"(?:盟约|排行榜|排行|榜)\s*$"
-            r"|(?:第\s*)?(?:\d+|[零〇一二两三四五六七八九十百]+)\s*(?:名次|名|位)?\s*$"
-        )
-    )
+    @filter.regex(BOND_GAME_QUERY_RE)
     async def show_garrison_bond_game(self, event: AstrMessageEvent):
         """盟约榜战绩卡：支持按全榜名次、角色名/QQ 号或 @ 成员查询单局战绩。
 
