@@ -449,3 +449,41 @@ def test_garrison_cards_only_show_game_uid_not_platform_owner():
         for forbidden in ("row.owner", "p.owner", "owner_is_qq", "uid_tail", "QQ"):
             assert forbidden not in html, f"{template_name} 仍展示平台账号字段: {forbidden}"
         assert "uid {{" in html or "uid " in html
+
+
+def test_archive_prune_preserves_full_bonds_for_legacy_cards():
+    """归档裁剪只留上榜盟约时，full_bonds 仍保留原局全部盟约（副盟约可见）。"""
+    g_a = {
+        "ts": 100, "start": "12-10 12:26", "strategy": "强制休整",
+        "strategy_icon": "", "success": True,
+        "modeType": "MULTI", "modeDifficulty": "ABYSS",
+        "bonds": [
+            {"name": "伊比利亚", "icon": "", "layer": 823},
+            {"name": "灵巧", "icon": "", "layer": 263},
+        ],
+    }
+    g_b = {
+        "ts": 200, "start": "12-10 13:00", "strategy": "二重奏",
+        "strategy_icon": "", "success": True,
+        "modeType": "MULTI", "modeDifficulty": "ABYSS",
+        "bonds": [{"name": "灵巧", "icon": "", "layer": 999}],
+    }
+    g_c = {
+        "ts": 300, "start": "12-10 14:00", "strategy": "二重奏",
+        "strategy_icon": "", "success": True,
+        "modeType": "MULTI", "modeDifficulty": "ABYSS",
+        "bonds": [{"name": "灵巧", "icon": "", "layer": 300}],
+    }
+    archive = {}
+    merge_bond_archive(
+        archive,
+        [
+            {"uid": "111", "name": "甲", "avatar": "", "owner": "", "games": [g_a, g_c]},
+            {"uid": "222", "name": "乙", "avatar": "", "owner": "", "games": [g_b]},
+        ],
+        per_bond=1,
+    )
+    kept = archive["111"]["games"][0]
+    assert [b["name"] for b in kept["bonds"]] == ["伊比利亚"]
+    assert [b["name"] for b in kept["full_bonds"]] == ["伊比利亚", "灵巧"]
+    assert [b["layer"] for b in kept["full_bonds"]] == [823, 263]

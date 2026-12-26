@@ -1507,7 +1507,10 @@ class GarrisonMixin:
             detail["success"] = bool(detail.get("success", game.get("success")))
         else:
             legacy_bonds = []
-            for entry in game.get("bonds") or []:
+            # 旧归档的 bonds 可能只剩「上榜的那个盟约」；优先用 full_bonds 展示
+            # 这一局原本的全部盟约（副盟约）。
+            legacy_source = game.get("full_bonds") or game.get("bonds") or []
+            for entry in legacy_source:
                 shaped = dict(normalize_bond_entry(entry))
                 shaped["activate"] = True
                 legacy_bonds.append(shaped)

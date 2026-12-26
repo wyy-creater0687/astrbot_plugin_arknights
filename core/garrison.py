@@ -1678,6 +1678,8 @@ def _prune_archive_to_top(
             if kept_bonds:
                 if len(kept_bonds) != len(bonds):
                     game = dict(game)
+                    if not game.get("full_bonds"):
+                        game["full_bonds"] = [dict(bond) for bond in bonds]
                     game["bonds"] = kept_bonds
                 kept_games.append(game)
         if kept_games:
@@ -1733,6 +1735,9 @@ def merge_bond_archive(
             "strategy_icon",
             "success",
             "bonds",
+            # 旧归档展示用：bonds 可能因裁剪只剩上榜盟约，full_bonds 保留
+            # 这一局原本的全部盟约（副盟约不能因为归档裁剪被抹掉）。
+            "full_bonds",
             "modeType",
             "modeDifficulty",
             # 归档也要能单独还原这一局的完整战绩卡（干员阵容/装备/时长等）。
