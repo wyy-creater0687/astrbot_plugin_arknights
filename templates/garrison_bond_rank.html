@@ -259,9 +259,7 @@
           {% endif %}
           <div class="gb-who">
             <div class="gb-name">{{ row.name }}</div>
-            <div class="gb-meta">
-              #{{ row.uid_tail }}{% if row.owner %} · {{ 'QQ' if row.owner_is_qq else 'ID' }} {{ row.owner }}{% endif %}
-            </div>
+            <div class="gb-meta">uid {{ row.uid }}</div>
             {% if row.strategy %}
             <div class="gb-band">
               {% if row.strategy_icon %}<img src="{{ row.strategy_icon }}" alt="" />{% endif %}

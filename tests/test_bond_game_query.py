@@ -410,3 +410,12 @@ def test_parse_bond_command_rejects_bare_bond_or_unknown():
     assert parse_bond_command("炎", KNOWN) is None
     assert parse_bond_command("不存在 第一", KNOWN) is None
     assert parse_bond_command("今天吃什么", KNOWN) is None
+
+
+def test_garrison_cards_only_show_game_uid_not_platform_owner():
+    root = Path(__file__).resolve().parents[1]
+    for template_name in ("garrison_bond_rank.html", "garrison_bond_game.html"):
+        html = (root / "templates" / template_name).read_text(encoding="utf-8")
+        for forbidden in ("row.owner", "p.owner", "owner_is_qq", "uid_tail", "QQ"):
+            assert forbidden not in html, f"{template_name} 仍展示平台账号字段: {forbidden}"
+        assert "uid {{" in html or "uid " in html
