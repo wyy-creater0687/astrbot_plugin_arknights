@@ -169,6 +169,26 @@ def test_strategy_board_target_parses_single_strategy_names():
     assert strategy_board_target("普通聊天") is None
 
 
+def test_strategy_board_target_accepts_operator_names_and_slang():
+    assert strategy_board_target("大丑策略榜") == "暴躁铁皮"
+    assert strategy_board_target("森蚺策略榜") == "暴躁铁皮"
+    assert strategy_board_target("铃兰策略榜") == "御守之力"
+    assert strategy_board_target("苏苏洛策略榜") == "强制休整"
+    assert strategy_board_target("复奏策略榜") == "二重奏"
+    assert strategy_board_target("机械师策略榜") == "精巧设计"
+    assert strategy_board_target("Mechanist策略榜") == "精巧设计"
+    assert strategy_board_target("罗素策略榜") == "统御号令"
+    assert strategy_board_target("哥蕾蒂亚策略榜") == "猎人战法"
+    assert strategy_board_target("阿米娅策略榜") == "众志合一"
+    assert strategy_board_target("鸭爵策略榜") == "“神秘顾客”"
+    assert strategy_board_target("神秘顾客策略榜") == "“神秘顾客”"
+    assert strategy_board_target("好多委托策略榜") == "好多委托！"
+    assert strategy_board_target("电气化策略榜") == "电气化！"
+    assert strategy_board_target("touch策略榜") == "外勤医疗"
+    assert strategy_board_target("pepe策略榜") == "博学多通"
+    assert strategy_board_target("大丑的策略榜") == "暴躁铁皮"
+
+
 def test_strategy_player_rows_ranks_roles_by_their_own_lower_bound():
     rows = [
         {

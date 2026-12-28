@@ -809,7 +809,104 @@ def strategy_leaderboard_rows(
     return [item for _lower, item in ranked]
 
 
-STRATEGY_NAME_ALIASES = {"复奏": "二重奏"}
+def _strategy_name_key(text: str) -> str:
+    """Normalize a strategy name for alias matching (quotes/spaces/punctuation)."""
+    return re.sub(r"[\s“”\"'‘’「」『』！!·•]+", "", str(text or "")).lower()
+
+
+# 干员/角色名、玩家俗称 -> 正式策略名（PRTS 策略报告「提出角色」+ 社区常用叫法）。
+# 策略头像是提出该策略的干员/角色，所以群友常直接喊干员名，例如：
+# 铃兰->御守之力、苏苏洛->强制休整、复奏->二重奏、森蚺/大丑->暴躁铁皮。
+_STRATEGY_ALIAS_PAIRS = (
+    ("阿米娅", "众志合一"),
+    ("amiya", "众志合一"),
+    ("歌利亚", "坚不可摧"),
+    ("大帝", "加急调派"),
+    ("卡莱莎", "食腐之蝶"),
+    ("伊奥莱塔·罗素", "统御号令"),
+    ("伊奥莱塔", "统御号令"),
+    ("罗素", "统御号令"),
+    ("百炼嘉维尔", "意志鼓舞"),
+    ("嘉维尔", "意志鼓舞"),
+    ("天空盒", "内部货源"),
+    ("风丸", "纸片替身"),
+    ("妮芙", "溃心领域"),
+    ("夕", "幻画为真"),
+    ("但书", "条文修正"),
+    ("大嘴莫布", "全场聚焦"),
+    ("莫布", "全场聚焦"),
+    ("杰西卡", "集结指示"),
+    ("华法琳", "重点监护"),
+    ("ff0", "重点监护"),
+    ("桑葚", "药枚实验"),
+    ("奥达", "全力熔铸"),
+    ("陈", "以己之长"),
+    ("老鲤", "得闲饮茶"),
+    ("芬", "协力共进"),
+    ("Touch", "外勤医疗"),
+    ("森蚺", "暴躁铁皮"),
+    ("大丑", "暴躁铁皮"),
+    ("铁皮", "暴躁铁皮"),
+    ("寻宝人", "宝藏探机"),
+    ("缪尔赛思", "至纯凝结"),
+    ("缪缪", "至纯凝结"),
+    ("Misery", "消解空间"),
+    ("变形者集群", "变形同构"),
+    ("变形者", "变形同构"),
+    ("小贾斯汀", "私募基金"),
+    ("贾斯汀", "私募基金"),
+    ("铃兰", "御守之力"),
+    ("苏苏洛", "强制休整"),
+    ("昆图斯", "不稳定要素"),
+    ("信仰搅拌机", "献身护卫"),
+    ("追随者们", "好多委托！"),
+    ("追随者", "好多委托！"),
+    ("好多委托", "好多委托！"),
+    ("坎诺特", "利滚利"),
+    ("鸭爵", "“神秘顾客”"),
+    ("神秘顾客", "“神秘顾客”"),
+    ("琳琅诗怀雅", "最佳品味"),
+    ("诗怀雅", "最佳品味"),
+    ("巫恋", "替身娃娃"),
+    ("三船光平", "东之极道"),
+    ("三船", "东之极道"),
+    ("雅拉", "人才锁定"),
+    ("渡桥", "专享情报"),
+    ("Mechanist", "精巧设计"),
+    ("机械师", "精巧设计"),
+    ("布丁", "电气化！"),
+    ("电气化", "电气化！"),
+    ("拜松", "打包速递"),
+    ("Pith", "优等生"),
+    ("坚雷", "正直教官"),
+    ("复奏", "二重奏"),
+    ("望", "黑白相易"),
+    ("杜遥夜", "广交豪杰"),
+    ("娜仁图亚", "沙洲梦魇"),
+    ("佩佩", "博学多通"),
+    ("pepe", "博学多通"),
+    ("洛洛", "自发制造"),
+    ("哈洛德", "人才盲盒"),
+    ("歌蕾蒂娅", "猎人战法"),
+    ("哥蕾蒂亚", "猎人战法"),
+    ("歌蒂", "猎人战法"),
+    ("克莱门莎", "崇高牺牲"),
+    ("焰尾", "骑士团长"),
+    ("玛恩纳", "业务指标"),
+    ("耶拉", "不融信念"),
+    ("休露丝", "雪域礼赠"),
+    ("裁度", "量体裁衣"),
+    ("贾维", "团伙行动"),
+    ("车尔尼", "流动乐章"),
+    ("怒潮凛冬", "无惧风雪"),
+    ("凛冬", "无惧风雪"),
+    ("引星棘刺", "出航时刻"),
+    ("棘刺", "出航时刻"),
+)
+STRATEGY_NAME_ALIASES = {
+    _strategy_name_key(alias): canonical
+    for alias, canonical in _STRATEGY_ALIAS_PAIRS
+}
 
 
 def strategy_board_target(text: str) -> str | None:
@@ -817,8 +914,9 @@ def strategy_board_target(text: str) -> str | None:
 
     The overall board (``策略榜`` / ``ark策略榜`` / ``卫戍策略榜`` /
     ``ark卫戍策略榜``) returns ``None`` so the registered command keeps owning it.
-    ``复奏策略榜`` is accepted as an alias of ``二重奏策略榜`` (the band name in
-    the game data is 二重奏).
+    Strategy names also accept operator/character names and community slang:
+    ``铃兰策略榜`` -> 御守之力, ``苏苏洛策略榜`` -> 强制休整, ``复奏策略榜`` ->
+    二重奏, ``森蚺策略榜`` / ``大丑策略榜`` -> 暴躁铁皮, ``机械师策略榜`` -> 精巧设计.
     """
     body = (text or "").strip()
     body = re.sub(r"^[~～/!！.。,，、\s]+", "", body).strip()
@@ -832,7 +930,7 @@ def strategy_board_target(text: str) -> str | None:
         name = name[:-1].strip()
     if not name or name == "卫戍":
         return None
-    return STRATEGY_NAME_ALIASES.get(name, name)
+    return STRATEGY_NAME_ALIASES.get(_strategy_name_key(name), name)
 
 
 def strategy_player_rows(
