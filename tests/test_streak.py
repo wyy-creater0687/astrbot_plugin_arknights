@@ -5,6 +5,7 @@ from core.garrison import (
     advance_streak,
     current_loss_streak,
     current_streak,
+    streak_board_rows,
 )
 
 
@@ -16,6 +17,17 @@ def game(win, end, difficulty="ABYSS", mode="MULTI"):
         "modeType": mode,
         "modeDifficulty": difficulty,
     }
+
+
+def test_streak_board_accepts_v8_rows_after_schema_bump_to_v9():
+    rows = [
+        {"uid": "old", "v": 8, "streak": 3, "loss_streak": 0},
+        {"uid": "new", "v": 9, "streak": 1, "loss_streak": 2},
+        {"uid": "ancient", "v": 4, "streak": 9, "loss_streak": 9},
+        {"uid": "idle", "v": 8, "streak": 0, "loss_streak": 0},
+    ]
+    assert [row["uid"] for row in streak_board_rows(rows)] == ["old", "new"]
+    assert [row["uid"] for row in streak_board_rows(rows, key="loss_streak")] == ["new"]
 
 
 def test_counts_every_win_from_the_newest_game():

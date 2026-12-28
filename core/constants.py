@@ -8,7 +8,7 @@ from pathlib import Path
 from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 
 PLUGIN_NAME = "astrbot_plugin_arknights"
-PLUGIN_VERSION = "1.1.37"
+PLUGIN_VERSION = "1.1.38"
 
 # 插件仓库（自建定制版）。国内直连 GitHub 常常超时，所以网页访问走 gh-proxy
 # 镜像节点，源码包直链走 ghfast（该节点只代理 raw/archive，不代理仓库网页）。
@@ -31,6 +31,11 @@ GARRISON_SINGLE_PAGE_LIMIT = 30
 GARRISON_PAGE_SIZE = 20
 
 RANK_CACHE_VERSION = 9
+
+# 连胜 / 连败榜的 streak / loss_streak 口径自 v5 起固定为多人终极；后续缓存
+# 版本升级（如 v9 给策略榜新增 strategy_stats）不代表旧 streak 失效，连胜/连败
+# 榜按这个最低版本过滤，旧行照常上榜。策略榜只读带 strategy_stats 的行，不受影响。
+STREAK_CACHE_VERSION = 5
 
 # 主盟约叠层榜默认展示前 10 名；`ark<盟约>排行榜 20` 可以放宽，上限防止出图爆炸。
 BOND_RANK_DEFAULT = 10

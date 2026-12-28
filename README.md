@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.37-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.38-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -423,6 +423,10 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.38 (2026-12-28)
+
+- 🩹 **修复连胜榜 / 连败榜在缓存升到 v9 后人数骤减**：v1.1.37 为策略榜把 `RANK_CACHE_VERSION` 从 8 升到 9，而连胜/连败榜按当前版本过滤，尚未重采的 v8 行被整榜过滤（94 个角色里 66 个还是 v8，含 40 个连胜、23 个连败）。新增独立的 `STREAK_CACHE_VERSION = 5`（连胜/连败口径自 v5 起固定为多人终极），连胜/连败榜按 v5 过滤，v8 旧行照常上榜；并补回归测试。
 
 ### 1.1.37 (2026-12-28)
 

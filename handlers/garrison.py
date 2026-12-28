@@ -30,6 +30,7 @@ from ..core.garrison import WINRATE_MIN_GAMES
 from ..core.garrison import current_streak
 from ..core.garrison import current_loss_streak
 from ..core.garrison import advance_loss_streak
+from ..core.garrison import streak_board_rows
 from ..core.garrison import game_bond_rows
 from ..core.garrison import strategy_stats
 from ..core.garrison import strategy_leaderboard_rows
@@ -865,13 +866,10 @@ class GarrisonMixin:
             requester_uid=await self._caller_uid(event)
         )
         # 旧缓存（v4 及更早）里的 streak 是所有难度混算的结果，刷新失败的账号
-        # 会带着旧值留在 rows 里；只认当前 schema 的条目，宁缺勿错。
-        active = [
-            row
-            for row in rows
-            if int(row.get("streak") or 0) >= 1
-            and int(row.get("v") or 0) >= RANK_CACHE_VERSION
-        ]
+        # 会带着旧值留在 rows 里；连胜口径自 v5 起固定为多人终极。注意不能按
+        # RANK_CACHE_VERSION 过滤：v9 只是给策略榜加了 strategy_stats，旧 v8 行的
+        # streak 仍然有效，按当前版本过滤会把整榜打空。
+        active = streak_board_rows(rows, key="streak")
         if not active:
             yield event.plain_result(
                 "现在没有人在连胜中。\n"
@@ -936,12 +934,8 @@ class GarrisonMixin:
         rows, updated = await self._collect_garrison_rank(
             requester_uid=await self._caller_uid(event)
         )
-        active = [
-            row
-            for row in rows
-            if int(row.get("loss_streak") or 0) >= 1
-            and int(row.get("v") or 0) >= RANK_CACHE_VERSION
-        ]
+        # 同连胜榜：连败口径自 v5 起固定为多人终极，不能随 RANK_CACHE_VERSION 升级而清空。
+        active = streak_board_rows(rows, key="loss_streak")
         if not active:
             yield event.plain_result(
                 "现在没有人在连败中。\n"

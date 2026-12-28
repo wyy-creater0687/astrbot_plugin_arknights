@@ -20,6 +20,7 @@ from datetime import datetime
 from typing import Any
 
 from .constants import RANK_CACHE_VERSION
+from .constants import STREAK_CACHE_VERSION
 from .skland import Credential, SklandClient
 
 # Display label tables, read out of the official guide tool's bundle.
@@ -427,6 +428,42 @@ def advance_loss_streak(
     if prev_streak and len(series) >= 100 and loss_run == len(series):
         return int(prev_streak) + len(series), latest
     return loss_run, latest
+
+
+def streak_board_rows(
+    rows: list[dict[str, Any]] | None,
+    *,
+    key: str = "streak",
+    min_value: int = 1,
+    min_version: int = STREAK_CACHE_VERSION,
+) -> list[dict[str, Any]]:
+    """Filter rank-cache rows for the streak / loss-streak boards.
+
+    连胜/连败榜只认 v5 起「多人终极」口径的 streak 数据，不能跟
+    :data:`RANK_CACHE_VERSION` 一起升级；否则缓存 schema 一升（例如 v9 为策略榜
+    新增 ``strategy_stats``），还没重采的旧行就会被整榜过滤掉。
+
+    Args:
+        rows: ``garrison_rank`` 缓存行。
+        key: ``"streak"`` 或 ``"loss_streak"``。
+        min_value: 至少几连胜 / 几连败才上榜。
+        min_version: 该口径生效的最低缓存版本，默认 v5。
+
+    Returns:
+        满足条件的行（保持输入顺序）。
+    """
+    active: list[dict[str, Any]] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            value = int(row.get(key) or 0)
+            version = int(row.get("v") or 0)
+        except (TypeError, ValueError):
+            continue
+        if value >= min_value and version >= min_version:
+            active.append(row)
+    return active
 
 
 def build_user(
