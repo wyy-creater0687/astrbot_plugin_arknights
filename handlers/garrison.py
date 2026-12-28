@@ -34,6 +34,7 @@ from ..core.garrison import streak_board_rows
 from ..core.garrison import game_bond_rows
 from ..core.garrison import strategy_stats
 from ..core.garrison import strategy_leaderboard_rows
+from ..core.garrison import archive_strategy_extra_wins
 from ..core.garrison import WILSON_Z
 from ..core.garrison import game_full_bonds
 from ..core.garrison import bond_display_text
@@ -1073,7 +1074,10 @@ class GarrisonMixin:
         rows, updated = await self._collect_garrison_rank(
             requester_uid=await self._caller_uid(event)
         )
-        ranked = strategy_leaderboard_rows(rows)
+        # 归档里只有通关胜局（没有失败局，且是按盟约榜裁剪的），不能并入
+        # Wilson 的 w/n；能安全调用的是「窗口之外的归档胜场」参考数。
+        extra_wins = archive_strategy_extra_wins(self._load_bond_archive(), rows)
+        ranked = strategy_leaderboard_rows(rows, archive_extra=extra_wins)
         if not ranked:
             yield event.plain_result(
                 "还没有可统计的策略数据。\n"

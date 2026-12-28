@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.garrison import (  # noqa: E402
+    archive_strategy_extra_wins,
     strategy_leaderboard_rows,
     strategy_stats,
     wilson_lower_bound,
@@ -151,3 +152,53 @@ def test_leaderboard_tie_break_is_deterministic():
     ranked = strategy_leaderboard_rows(rows)
     assert [item["name"] for item in ranked] == ["A", "B"]
     assert ranked[0]["lower"] == ranked[1]["lower"]
+
+
+def test_archive_extra_wins_dedupes_window_and_skips_non_ultimate():
+    rows = [
+        {
+            "uid": "1",
+            "games": [
+                {"strategy": "二重奏", "success": True, "ts": 100},
+                {"strategy": "二重奏", "success": False, "ts": 150},
+            ],
+        }
+    ]
+    archive = {
+        "1": {
+            "games": [
+                # 当前窗口里已有（uid, ts, 策略名相同）：不重复计
+                {"strategy": "二重奏", "success": True, "ts": 100,
+                 "modeType": "MULTI", "modeDifficulty": "ABYSS"},
+                # 窗口外的归档胜场：计 1
+                {"strategy": "二重奏", "success": True, "ts": 200,
+                 "modeType": "MULTI", "modeDifficulty": "ABYSS"},
+                # 独立模拟 / 非终极难度：跳过
+                {"strategy": "强制休整", "success": True, "ts": 300,
+                 "modeType": "SINGLE", "modeDifficulty": "ABYSS"},
+                {"strategy": "强制休整", "success": True, "ts": 400,
+                 "modeType": "MULTI", "modeDifficulty": "HARD"},
+                # 非通关记录即使混进来也不计
+                {"strategy": "二重奏", "success": False, "ts": 500,
+                 "modeType": "MULTI", "modeDifficulty": "ABYSS"},
+            ]
+        },
+        "2": {
+            "games": [
+                {"strategy": "二重奏", "success": True, "ts": 200,
+                 "modeType": "MULTI", "modeDifficulty": "ABYSS"},
+            ]
+        },
+    }
+    extra = archive_strategy_extra_wins(archive, rows)
+    assert extra == {"二重奏": 2}
+
+
+def test_archive_wins_are_display_only_and_do_not_change_ranking():
+    rows = [row("1", {"二重奏": {"name": "二重奏", "wins": 20, "total": 35}})]
+    plain = strategy_leaderboard_rows(rows)
+    with_archive = strategy_leaderboard_rows(rows, archive_extra={"二重奏": 48})
+    assert with_archive[0]["lower"] == plain[0]["lower"]
+    assert with_archive[0]["rate"] == plain[0]["rate"]
+    assert with_archive[0]["archive_wins"] == 48
+    assert plain[0]["archive_wins"] == 0

@@ -734,11 +734,67 @@ def strategy_stats(
     return stats
 
 
+def archive_strategy_extra_wins(
+    archive: dict[str, Any] | None,
+    rows: list[dict[str, Any]] | None,
+) -> dict[str, int]:
+    """Count archived multi-ultimate wins that are not in the cached window.
+
+    归档（盟约榜历史）只保存通关局（``success=True``），没有失败局，也不是完整
+    历史（按盟约榜前 N 裁剪）。所以这里只把归档里「当前 100 局窗口之外」的
+    胜场单独数出来，给策略榜作参考显示，**绝不能**混进 Wilson 的 ``w/n``——
+    那样会只有胜场没有对应负场，把胜率抬高。
+
+    Args:
+        archive: ``garrison_bond_archive.json`` 的内容（uid -> games）。
+        rows: ``garrison_rank`` 缓存行，用来按 ``(uid, ts, 策略名)`` 去重当前
+            窗口里的通关局。
+
+    Returns:
+        策略名 -> 窗口之外的归档胜场数。
+    """
+    seen: set[tuple[str, int, str]] = set()
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        uid = str(row.get("uid") or "")
+        for game in row.get("games") or []:
+            if not isinstance(game, dict) or game.get("success") is not True:
+                continue
+            ts = _safe_int(game.get("ts"))
+            name = str(game.get("strategy") or "").strip()
+            if uid and ts and name:
+                seen.add((uid, ts, name))
+    extra: dict[str, int] = {}
+    counted: set[tuple[str, int, str]] = set()
+    for uid, holder in (archive or {}).items():
+        if not isinstance(holder, dict):
+            continue
+        for game in holder.get("games") or []:
+            if not isinstance(game, dict) or game.get("success") is not True:
+                continue
+            if str(game.get("modeType") or "") != ULTIMATE_MODE:
+                continue
+            if str(game.get("modeDifficulty") or "") != ULTIMATE_DIFFICULTY:
+                continue
+            name = str(game.get("strategy") or "").strip()
+            ts = _safe_int(game.get("ts"))
+            if not name or not ts:
+                continue
+            key = (str(uid), ts, name)
+            if key in seen or key in counted:
+                continue
+            counted.add(key)
+            extra[name] = extra.get(name, 0) + 1
+    return extra
+
+
 def strategy_leaderboard_rows(
     rows: list[dict[str, Any]] | None,
     *,
     min_games: int = 1,
     z: float = WILSON_Z,
+    archive_extra: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     """Merge every role's cached strategy stats and rank by Wilson lower bound.
 
@@ -747,6 +803,9 @@ def strategy_leaderboard_rows(
             （:func:`strategy_stats` 的结果）。旧缓存没有这个字段的直接跳过。
         min_games: 总场次少于这个数的策略不上榜。
         z: Wilson 的 z 值，默认 1.96。
+        archive_extra: 可选的「归档窗口外胜场」参考数（见
+            :func:`archive_strategy_extra_wins`），只放进 ``archive_wins`` 字段
+            展示，不参与 Wilson 的 ``w/n`` 计算。
 
     Returns:
         按 Wilson 下限降序（同下限场次多的在前）的策略行，每行带
@@ -795,6 +854,9 @@ def strategy_leaderboard_rows(
                     **bucket,
                     "rate": _percent(wins, total),
                     "lower": round(lower * 100.0, 2),
+                    "archive_wins": int(
+                        (archive_extra or {}).get(str(bucket["name"]), 0) or 0
+                    ),
                 },
             )
         )
