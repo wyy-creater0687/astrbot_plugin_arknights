@@ -144,6 +144,8 @@ from .core.constants import (  # noqa: F401
     QR_POLL_INTERVAL,
     QR_PROMPT,
     GROUP_QR_WARNING,
+    BIND_HINT_GROUP,
+    BIND_HINT_PRIVATE,
     NO_BINDING_TEXT,
     WELCOME_TEXT,
     SUYOU_ROSTER_DB,

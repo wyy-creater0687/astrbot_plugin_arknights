@@ -25,7 +25,7 @@
 ### *罗德岛终端 · 明日方舟 AstrBot 插件*
 
 [![AstrBot](https://img.shields.io/badge/AstrBot-Plugin-FFB400?style=for-the-badge&logo=python)](https://github.com/AstrBotDevs/AstrBot)
-[![Version](https://img.shields.io/badge/version-1.1.41-FFB400?style=for-the-badge)](#-更新日志)
+[![Version](https://img.shields.io/badge/version-1.1.42-FFB400?style=for-the-badge)](#-更新日志)
 [![License](https://img.shields.io/badge/license-MIT-FFB400?style=for-the-badge)](LICENSE)
 
 ### 🚀 基于森空岛官方接口的明日方舟查询工具
@@ -185,12 +185,12 @@ astrbot_plugin_arknights/
 
 | 指令 | 说明 | 场景 |
 |:-----|:-----|:-----|
-| `ark绑定` | 使用森空岛 APP 扫码登录（唯一登录方式） | 全部 |
+| `ark绑定` | 使用森空岛 APP 扫码登录（唯一登录方式）。群里请 `@迷迭香 /ark绑定`。私信直接发 `/ark绑定`，不用 @；群聊也会直接出二维码并附凭证警告，不用再私信 | 全部 |
 | `ark绑定列表` | 查看所有绑定角色 | 全部 |
 | `ark切换绑定 <序号>` | 切换主账号 | 全部 |
 | `ark删除绑定 <序号>` | 解绑指定角色 | 全部 |
 
-> 💬 **群聊 / 私聊均可使用**：所有指令在群聊与私聊中都能用。群聊里发送 `ark绑定` 时，二维码消息会**额外附上凭证警告**——二维码等同于登录凭证，谁先扫码，TA 的森空岛账号就会绑定到发起指令的那个人名下。订阅类指令推送的目标就是**你发起指令的那个会话**。
+> 💬 **群聊 / 私聊均可使用**：所有指令在群聊与私聊中都能用。绑定提示：**群里请 `@迷迭香 /ark绑定`，私信直接发 `/ark绑定`（不用 @）**。群聊里发送绑定指令时，二维码消息会**额外附上凭证警告**——二维码等同于登录凭证，谁先扫码，TA 的森空岛账号就会绑定到发起指令的那个人名下。订阅类指令推送的目标就是**你发起指令的那个会话**。
 
 ### 📊 数据查询
 
@@ -424,6 +424,11 @@ astrbot_plugin_arknights/
 ## 📜 更新日志
 
 > 完整历史（含 0.x 系列）见 [CHANGELOG.md](CHANGELOG.md)，打包下载见 [Releases](https://github.com/wyy-creater0687/astrbot_plugin_arknights/releases)。
+
+### 1.1.42 (2026-12-28)
+
+- 🔓 **绑定支持群聊直接扫码，不用再私信**：移除群聊里「不发送绑定二维码、请加好友私聊」的拦截，群聊发绑定指令直接出二维码并保留原有的凭证警告。
+- 💬 **绑定提示区分群聊/私信**：群里提示 `@迷迭香 /ark绑定`，私信提示直接发送 `/ark绑定`（不用 @）；二维码文案、未绑定提示、欢迎语、帮助文字/卡片同步更新。
 
 ### 1.1.41 (2026-12-28)
 

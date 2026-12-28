@@ -8,7 +8,7 @@ from pathlib import Path
 from astrbot.core.utils.astrbot_path import get_astrbot_plugin_data_path
 
 PLUGIN_NAME = "astrbot_plugin_arknights"
-PLUGIN_VERSION = "1.1.41"
+PLUGIN_VERSION = "1.1.42"
 
 # 插件仓库（自建定制版）。国内直连 GitHub 常常超时，所以网页访问走 gh-proxy
 # 镜像节点，源码包直链走 ghfast（该节点只代理 raw/archive，不代理仓库网页）。
@@ -70,11 +70,18 @@ GROUP_QR_WARNING = (
     "谁先扫码，TA 的森空岛账号就会绑定到发起指令的这个人名下。"
 )
 
-NO_BINDING_TEXT = "你还没有绑定账号。发送 `/ark绑定` 扫码登录即可。"
+BIND_HINT_GROUP = "群里请 @迷迭香 发送 `/ark绑定` 即可，不用再私信。"
+BIND_HINT_PRIVATE = "私信直接发送 `/ark绑定` 即可。"
+
+NO_BINDING_TEXT = (
+    "你还没有绑定账号。群里请 @迷迭香 发送 `/ark绑定`，"
+    "私信直接发送 `/ark绑定` 扫码登录即可。"
+)
 
 WELCOME_TEXT = (
     "欢迎使用罗德岛终端。\n"
     "直接扫描下方二维码绑定森空岛。\n"
+    "以后重绑：私信直接发送 `/ark绑定` 即可。\n"
     "每天发送 `/ark签到` 即可签到，发送 `/ark订阅签到` 可开启群内签到通知。"
 )
 
@@ -115,7 +122,7 @@ HELP_TEXT = """罗德岛终端 · 明日方舟助手
 所有指令以 `/ark` 开头，避免与终末地插件（zmd）的同名指令冲突。
 
 【账号绑定】
-/ark绑定              使用森空岛 APP 扫码登录（唯一登录方式）
+/ark绑定              使用森空岛 APP 扫码登录（唯一登录方式）；群里 @迷迭香 /ark绑定，私信直接 /ark绑定
 /ark绑定列表          查看所有绑定账号
 /ark切换绑定 <序号>    切换主账号
 /ark删除绑定 <序号>    解绑指定账号
@@ -194,7 +201,7 @@ HELP_SECTIONS = [
     {
         "title": "账号绑定",
         "items": [
-            {"cmd": "/ark绑定", "desc": "森空岛 APP 扫码登录（唯一登录方式）"},
+            {"cmd": "/ark绑定", "desc": "森空岛 APP 扫码登录（唯一登录方式）；群里请 @迷迭香 发送 /ark绑定，私信直接发送 /ark绑定（不用 @）"},
             {"cmd": "/ark绑定列表", "desc": "查看所有绑定账号"},
             {"cmd": "/ark切换绑定 <序号>", "desc": "切换主账号"},
             {"cmd": "/ark删除绑定 <序号>", "desc": "解绑指定账号"},

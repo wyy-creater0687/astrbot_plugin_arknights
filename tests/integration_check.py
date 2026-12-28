@@ -628,6 +628,18 @@ async def main() -> int:
         "GROUP_QR_WARNING" in dir(plugin_module)
         and "群聊中扫码请注意" in plugin_module.GROUP_QR_WARNING,
     )
+    check(
+        "群聊绑定提示要求 @迷迭香",
+        "BIND_HINT_GROUP" in dir(plugin_module)
+        and "@迷迭香" in plugin_module.BIND_HINT_GROUP
+        and "/ark绑定" in plugin_module.BIND_HINT_GROUP,
+    )
+    check(
+        "私信绑定提示不需要 @",
+        "BIND_HINT_PRIVATE" in dir(plugin_module)
+        and "@" not in plugin_module.BIND_HINT_PRIVATE
+        and "/ark绑定" in plugin_module.BIND_HINT_PRIVATE,
+    )
 
     await plugin.unsubscribe_announce(StubEvent("/ark取消订阅公告")).__anext__()
 

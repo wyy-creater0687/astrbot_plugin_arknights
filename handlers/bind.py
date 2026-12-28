@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from ..core.constants import (  # noqa: F401
+    BIND_HINT_GROUP,
+    BIND_HINT_PRIVATE,
     GROUP_QR_WARNING,
     NO_BINDING_TEXT,
     QR_POLL_INTERVAL,
@@ -149,13 +151,6 @@ class BindMixin:
     @filter.command("ark绑定")
     async def bind_by_qr(self, event: AstrMessageEvent):
         """Bind an account by scanning a QR code with the Skland app."""
-        if not event.is_private_chat():
-            event.stop_event()
-            yield event.plain_result(
-                "为了保护账号隐私，群聊里不发送绑定二维码。\n"
-                "请先添加机器人为好友，然后在私聊发送 `/ark绑定` 完成绑定。"
-            )
-            return
         user_key = await self._user_key(event)
         try:
             qr = await self.hypergryph.create_qr()
@@ -170,8 +165,10 @@ class BindMixin:
         # scan it first and bind their own account under the sender's id, so the
         # in-group copy says so plainly.
         prompt = QR_PROMPT
-        if not event.is_private_chat():
-            prompt += GROUP_QR_WARNING
+        if event.is_private_chat():
+            prompt += "\n\n" + BIND_HINT_PRIVATE
+        else:
+            prompt += "\n\n" + BIND_HINT_GROUP + GROUP_QR_WARNING
         png = self._qr_png(qr["scan_url"])
         message_id = await self._send_qr_raw(event, png, prompt)
         # Start polling before yielding the fallback result.  The framework
