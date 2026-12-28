@@ -31,6 +31,9 @@ from ..core.garrison import current_streak
 from ..core.garrison import current_loss_streak
 from ..core.garrison import advance_loss_streak
 from ..core.garrison import game_bond_rows
+from ..core.garrison import strategy_stats
+from ..core.garrison import strategy_leaderboard_rows
+from ..core.garrison import WILSON_Z
 from ..core.garrison import game_full_bonds
 from ..core.garrison import bond_display_text
 from ..core.garrison import NON_STACK_BOND_NAMES
@@ -399,6 +402,7 @@ class GarrisonMixin:
                     ),
                     key=lambda item: -item[0],
                 )
+                maps = build_maps(resource)
                 rows[uid] = {
                     "uid": uid,
                     "owner": owner,
@@ -415,7 +419,10 @@ class GarrisonMixin:
                     # 排行榜按「单盟约单局」排名：这里存该角色每一局多人终极
                     # （联合模拟 · 终极难度）的全部盟约层数，同一角色多局可以
                     # 各自上榜，不合并、不去重。
-                    "games": game_bond_rows(records, build_maps(resource)),
+                    "games": game_bond_rows(records, maps),
+                    # 策略榜：按策略记胜场 / 总场次（多人终极，含失败局）。
+                    # 旧版缓存没有这个字段，靠 RANK_CACHE_VERSION 升级后重采补齐。
+                    "strategy_stats": strategy_stats(records, maps),
                     "career_multi": career_multi,
                     "_streak_series": series,
                 }
@@ -1021,6 +1028,68 @@ class GarrisonMixin:
         entries = self._garrison_rank_entries(ranked, await self._caller_uid(event))
         async for result in self._emit_winrate_rank(
             event, entries, len(ranked), updated, WINRATE_MIN_GAMES
+        ):
+            yield result
+
+    async def _emit_strategy_rank(
+        self,
+        event: AstrMessageEvent,
+        entries: list[dict[str, Any]],
+        active_total: int,
+        updated: int,
+    ):
+        """Render the strategy board ranked by Wilson lower bound, with text fallback."""
+        context = {
+            "entries": entries,
+            "total": active_total,
+            "updated": datetime.fromtimestamp(updated).strftime("%m-%d %H:%M"),
+            "title": "卫戍协议 · 策略榜",
+            "subtitle": (
+                "仅多人终极（联合模拟 · 终极难度） · 各绑定角色最近 100 局 · "
+                f"按 Wilson 得分下限排名（z = {WILSON_Z}） · 共 {active_total} 个策略"
+            ),
+        }
+        image = await self._render("garrison_strategy.html", {"rank": context})
+        if image is None:
+            lines = [f"{context['title']}（共 {active_total} 个策略）"]
+            lines += [
+                f"{row['rank']}. {row['name']} · 下限 {row['lower']:.2f}%"
+                f"（{row['wins']}/{row['total']} 场 · 胜率 {row['rate']:.1f}%）"
+                for row in entries
+            ]
+            yield event.plain_result("\n".join(lines))
+            return
+        yield event.chain_result([Image.fromFileSystem(str(image))])
+
+    @filter.command(
+        "策略榜",
+        alias={"ark策略榜", "卫戍策略榜", "ark卫戍策略榜"},
+    )
+    async def show_strategy_rank(self, event: AstrMessageEvent):
+        """Show strategy ranking by Wilson score lower bound (多人终极).
+
+        w = 该策略胜场数，n = 该策略总场次（含失败局），z = 1.96：
+
+        下限 = (w + z^2/2)/(n + z^2)
+             - z/(n + z^2) * sqrt(w(n-w)/n + z^2/4)
+
+        只有多人终极（联合模拟 · 终极难度）进入统计，每个绑定角色取最近
+        100 局；小样本策略会被下限自然压低，避免「一局全胜」霸榜。
+        """
+        rows, updated = await self._collect_garrison_rank(
+            requester_uid=await self._caller_uid(event)
+        )
+        ranked = strategy_leaderboard_rows(rows)
+        if not ranked:
+            yield event.plain_result(
+                "还没有可统计的策略数据。\n"
+                "策略榜只算多人终极（联合模拟 · 终极难度）最近 100 局，"
+                "等绑定角色完成一次采集后再试。"
+            )
+            return
+        entries = self._garrison_rank_entries(ranked, "")
+        async for result in self._emit_strategy_rank(
+            event, entries, len(ranked), updated
         ):
             yield result
 

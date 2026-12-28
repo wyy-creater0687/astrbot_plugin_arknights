@@ -14,6 +14,7 @@ payloads and the plugin's own character table.
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime
 from typing import Any
@@ -536,6 +537,9 @@ def _safe_int(value: Any) -> int:
 
 WINRATE_MIN_GAMES = 10
 WINRATE_MIN_RATE = 20.0
+# Wilson 95% 置信区间用的正态分位数。策略榜按得分下限排名，避免「1 局 100%」
+# 这种小样本压过场次多、胜率稳的策略。
+WILSON_Z = 1.96
 
 
 def winrate_rows(
@@ -613,6 +617,159 @@ def winrate_rows(
 def _percent(pass_count: int, total: int) -> float:
     """Return a rounded pass percentage for bars and labels."""
     return round(pass_count / total * 100, 1) if total else 0.0
+
+
+def wilson_lower_bound(
+    wins: int,
+    total: int,
+    z: float = WILSON_Z,
+) -> float:
+    """Return the Wilson score interval lower bound as a 0..1 fraction.
+
+    公式（与策略榜口径一致）::
+
+        (w + z^2 / 2) / (n + z^2)
+        - z / (n + z^2) * sqrt(w * (n - w) / n + z^2 / 4)
+
+    Args:
+        wins: 胜场数 ``w``。
+        total: 总场次 ``n``（含负场）。``total <= 0`` 时返回 ``0.0``。
+        z: 正态分位数，默认 ``1.96``（95% 置信区间）。
+
+    Returns:
+        0 到 1 之间的下限比例；小样本或全负时自动贴近 0，不会出现负数。
+    """
+    n = int(total or 0)
+    if n <= 0:
+        return 0.0
+    w = max(0, min(int(wins or 0), n))
+    z2 = float(z) * float(z)
+    denominator = n + z2
+    center = (w + z2 / 2.0) / denominator
+    margin = (float(z) / denominator) * math.sqrt(
+        w * (n - w) / n + z2 / 4.0
+    )
+    return max(0.0, center - margin)
+
+
+def strategy_stats(
+    records: list[dict[str, Any]] | None,
+    maps: dict[str, Any],
+    *,
+    difficulty: str | None = ULTIMATE_DIFFICULTY,
+    mode: str | None = ULTIMATE_MODE,
+) -> dict[str, dict[str, Any]]:
+    """Count per-strategy wins and total games from raw history records.
+
+    与盟约榜 / 连胜榜同一口径：默认只统计多人终极（联合模拟 ``MULTI`` +
+    终极难度 ``ABYSS``）。失败局也要计入 ``total`` —— 策略榜算胜率下限，
+    只有胜场没有负场会失真。同一局的多个盟约不会影响这里，每局只按它选的
+    ``bandId``（策略）归入一个策略。
+
+    Args:
+        records: ``history-log`` 的原始 ``records``（最近 100 局）。
+        maps: :func:`build_maps` 索引好的资源表，用来把 ``bandId`` 解析成策略名/图标。
+        difficulty: 只统计这个难度；默认终极难度（``ABYSS``）。
+        mode: 只统计这个模式；默认联合模拟（``MULTI``）。
+
+    Returns:
+        策略名 -> ``{"name", "icon", "wins", "total"}``。没有任何局的策略不出现。
+    """
+    stats: dict[str, dict[str, Any]] = {}
+    for record in _only_difficulty(records or [], difficulty, mode):
+        band_id = str(record.get("bandId") or "")
+        band = maps.get("bands", {}).get(band_id, {}) if band_id else {}
+        name = str(band.get("name") or band_id or "").strip()
+        if not name:
+            continue
+        row = stats.setdefault(
+            name,
+            {
+                "name": name,
+                "icon": str(band.get("iconUrl") or ""),
+                "wins": 0,
+                "total": 0,
+            },
+        )
+        row["total"] += 1
+        if _safe_int(record.get("completeState")) == 1:
+            row["wins"] += 1
+    return stats
+
+
+def strategy_leaderboard_rows(
+    rows: list[dict[str, Any]] | None,
+    *,
+    min_games: int = 1,
+    z: float = WILSON_Z,
+) -> list[dict[str, Any]]:
+    """Merge every role's cached strategy stats and rank by Wilson lower bound.
+
+    Args:
+        rows: ``garrison_rank`` 缓存行；每行可选带 ``strategy_stats``
+            （:func:`strategy_stats` 的结果）。旧缓存没有这个字段的直接跳过。
+        min_games: 总场次少于这个数的策略不上榜。
+        z: Wilson 的 z 值，默认 1.96。
+
+    Returns:
+        按 Wilson 下限降序（同下限场次多的在前）的策略行，每行带
+        ``name`` / ``icon`` / ``wins`` / ``total`` / ``rate``（百分比一位小数）
+        / ``lower``（下限百分比两位小数）。
+    """
+    merged: dict[str, dict[str, Any]] = {}
+    for row in rows or []:
+        stats = (row or {}).get("strategy_stats")
+        if not isinstance(stats, dict):
+            continue
+        for key, item in stats.items():
+            if not isinstance(item, dict):
+                continue
+            total = _safe_int(item.get("total"))
+            if total <= 0:
+                continue
+            wins = max(0, min(_safe_int(item.get("wins")), total))
+            name = str(item.get("name") or key or "").strip()
+            if not name:
+                continue
+            bucket = merged.setdefault(
+                name,
+                {
+                    "name": name,
+                    "icon": str(item.get("icon") or ""),
+                    "wins": 0,
+                    "total": 0,
+                },
+            )
+            if not bucket["icon"] and item.get("icon"):
+                bucket["icon"] = str(item["icon"])
+            bucket["wins"] += wins
+            bucket["total"] += total
+    ranked: list[tuple[float, dict[str, Any]]] = []
+    for bucket in merged.values():
+        total = int(bucket["total"])
+        if total < min_games:
+            continue
+        wins = int(bucket["wins"])
+        lower = wilson_lower_bound(wins, total, z)
+        ranked.append(
+            (
+                lower,
+                {
+                    **bucket,
+                    "rate": _percent(wins, total),
+                    "lower": round(lower * 100.0, 2),
+                },
+            )
+        )
+    ranked.sort(
+        key=lambda pair: (
+            -pair[0],
+            -int(pair[1]["total"]),
+            -int(pair[1]["wins"]),
+            str(pair[1]["name"]),
+        )
+    )
+    return [item for _lower, item in ranked]
 
 
 def build_note_context(

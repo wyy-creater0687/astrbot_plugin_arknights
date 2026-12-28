@@ -130,6 +130,7 @@ EXPECTED_COMMANDS = {
     "连胜榜",
     "连败榜",
     "胜率榜",
+    "策略榜",
     "ark绑定",
     "ark绑定列表",
     "ark切换绑定",
@@ -1630,6 +1631,17 @@ async def main() -> int:
             f"{_loss_cmd} 不会触发盟约榜提示",
             _loss_out == [],
             f"实际输出 {_loss_out!r}",
+        )
+    for _strategy_cmd in ("/策略榜", "/ark卫戍策略榜"):
+        _strategy_out = await drive(
+            plugin.show_garrison_bond_rank(
+                StubEvent(_strategy_cmd, at_or_wake=True, private=False)
+            )
+        )
+        check(
+            f"{_strategy_cmd} 不会触发盟约榜提示",
+            _strategy_out == [],
+            f"实际输出 {_strategy_out!r}",
         )
 
     check("terminate shuts the scheduler down", plugin.scheduler is None)
