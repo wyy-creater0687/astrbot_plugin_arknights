@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      {{ base_css | safe }}
+
+      .card.t-garrison-strategy-players {
+        --theme: #f0abfc;
+        --theme-2: #67e8f9;
+        --theme-soft: rgba(240, 171, 252, 0.1);
+        width: 900px;
+        padding: 34px 38px 24px;
+        background-image: linear-gradient(165deg, #151222 0%, #0b0d14 72%);
+      }
+      .card.t-garrison-strategy-players::after {
+        display: none;
+      }
+
+      .gp-top {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+      .gp-title {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 34px;
+        font-weight: 800;
+        letter-spacing: 2px;
+      }
+      .gp-title::before {
+        content: "";
+        width: 6px;
+        height: 32px;
+        border-radius: 3px;
+        background: linear-gradient(180deg, var(--theme), var(--theme-2));
+        box-shadow: 0 0 14px color-mix(in srgb, var(--theme) 60%, transparent);
+      }
+      .gp-sub {
+        margin-bottom: 20px;
+        font-size: 13px;
+        line-height: 1.6;
+        color: var(--label);
+      }
+
+      .gp-head,
+      .gp-row {
+        display: grid;
+        grid-template-columns: 58px minmax(0, 1fr) 180px 150px;
+        align-items: center;
+        gap: 14px;
+      }
+      .gp-head {
+        padding: 0 12px 8px;
+        font-size: 12px;
+        color: var(--muted);
+        border-bottom: 1px solid var(--line);
+      }
+      .gp-head span:nth-child(3),
+      .gp-head span:nth-child(4) {
+        text-align: right;
+      }
+
+      .gp-row {
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--line-soft);
+      }
+      .gp-row:last-child {
+        border-bottom: 0;
+      }
+      .gp-row.is-me {
+        border-radius: 8px;
+        background: color-mix(in srgb, var(--theme) 9%, transparent);
+      }
+      .gp-rank {
+        font-size: 18px;
+        font-weight: 800;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .gp-row:nth-child(2) .gp-rank,
+      .gp-row:nth-child(3) .gp-rank,
+      .gp-row:nth-child(4) .gp-rank {
+        color: var(--theme);
+      }
+      .gp-strategy {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+      .gp-avatar {
+        width: 38px;
+        height: 38px;
+        flex: none;
+        border-radius: 50%;
+        object-fit: cover;
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .gp-avatar-empty {
+        width: 38px;
+        height: 38px;
+        flex: none;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .gp-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .gp-meta {
+        margin-top: 3px;
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .gp-rate {
+        text-align: right;
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--label);
+        font-variant-numeric: tabular-nums;
+      }
+      .gp-rate small {
+        margin-left: 4px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .gp-lower {
+        text-align: right;
+        font-size: 22px;
+        font-weight: 800;
+        color: var(--theme);
+        font-variant-numeric: tabular-nums;
+      }
+      .gp-lower small {
+        margin-left: 3px;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+
+      .gp-foot {
+        margin-top: 16px;
+        padding-top: 14px;
+        border-top: 1px solid var(--line);
+        font-size: 12px;
+        line-height: 1.7;
+        color: var(--label);
+      }
+      .gp-formula {
+        margin-top: 4px;
+        font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+        font-size: 11px;
+        color: var(--muted);
+        word-break: break-all;
+      }
+      .gp-empty {
+        padding: 30px 4px;
+        text-align: center;
+        font-size: 14px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card t-garrison-strategy-players">
+      <div class="gp-top">
+        <div class="gp-title">{{ rank.title }}</div>
+      </div>
+      <div class="gp-sub">
+        {{ rank.subtitle }}
+      </div>
+
+      {% if rank.entries %}
+      <div class="gp-head">
+        <span>名次</span>
+        <span>角色</span>
+        <span>胜率 / 场次</span>
+        <span>Wilson 下限</span>
+      </div>
+        {% for row in rank.entries %}
+        <div class="gp-row{% if row.is_me %} is-me{% endif %}">
+          <div class="gp-rank">#{{ row.rank }}</div>
+          <div class="gp-strategy">
+            {% if row.avatar %}
+            <img class="gp-avatar" src="{{ row.avatar }}" alt="" />
+            {% else %}
+            <div class="gp-avatar-empty"></div>
+            {% endif %}
+            <div style="min-width: 0">
+              <div class="gp-name">{{ row.name }}</div>
+              <div class="gp-meta">uid {{ row.uid }} · 最近一把 {{ row.last_text }}</div>
+            </div>
+          </div>
+          <div class="gp-rate">{{ '%.1f'|format(row.rate) }}%<small>{{ row.wins }}/{{ row.total }} 场</small></div>
+          <div class="gp-lower">{{ '%.2f'|format(row.lower) }}<small>%</small></div>
+        </div>
+        {% endfor %}
+      {% else %}
+        <div class="gp-empty">还没有「{{ rank.strategy_name }}」的多人终极战绩</div>
+      {% endif %}
+
+      <div class="gp-foot">
+        策略：{{ rank.strategy_name }} · 仅多人终极（联合模拟 · 终极难度） · 每个绑定角色最近 100 局（含失败局） ·
+        w = 该角色使用「{{ rank.strategy_name }}」的胜场数，n = 该角色使用「{{ rank.strategy_name }}」的总场次 ·
+        全服合计 {{ rank.total_wins }} 胜 / {{ rank.total_games }} 场（全服下限 {{ rank.overall_lower }}%） ·
+        下限越高越稳，场次少的角色会被自然压低 · 刷新 {{ rank.updated }}
+        <div class="gp-formula">
+          下限 = (w + z²/2)/(n + z²) − z/(n + z²) · √( w(n−w)/n + z²/4 )，z = 1.96
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

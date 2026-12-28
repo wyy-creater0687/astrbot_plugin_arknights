@@ -9,8 +9,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.garrison import (  # noqa: E402
-    archive_strategy_extra_wins,
+    strategy_board_target,
     strategy_leaderboard_rows,
+    strategy_player_rows,
     strategy_stats,
     wilson_lower_bound,
 )
@@ -154,51 +155,70 @@ def test_leaderboard_tie_break_is_deterministic():
     assert ranked[0]["lower"] == ranked[1]["lower"]
 
 
-def test_archive_extra_wins_dedupes_window_and_skips_non_ultimate():
+def test_strategy_board_target_parses_single_strategy_names():
+    assert strategy_board_target("二重奏策略榜") == "二重奏"
+    assert strategy_board_target("复奏策略榜") == "二重奏"
+    assert strategy_board_target("/ark二重奏策略榜") == "二重奏"
+    assert strategy_board_target("@机器人 二重奏策略榜") == "二重奏"
+    assert strategy_board_target("二重奏的策略榜") == "二重奏"
+    # 总榜及其注册别名不归单策略正则处理
+    assert strategy_board_target("策略榜") is None
+    assert strategy_board_target("ark策略榜") is None
+    assert strategy_board_target("卫戍策略榜") is None
+    assert strategy_board_target("ark卫戍策略榜") is None
+    assert strategy_board_target("普通聊天") is None
+
+
+def test_strategy_player_rows_ranks_roles_by_their_own_lower_bound():
     rows = [
         {
-            "uid": "1",
-            "games": [
-                {"strategy": "二重奏", "success": True, "ts": 100},
-                {"strategy": "二重奏", "success": False, "ts": 150},
-            ],
+            **row(
+                "1",
+                {
+                    "二重奏": {"name": "二重奏", "wins": 20, "total": 35},
+                    "强制休整": {"name": "强制休整", "wins": 8, "total": 12},
+                },
+            ),
+            "name": "甲",
+        },
+        {
+            **row("2", {"二重奏": {"name": "二重奏", "wins": 8, "total": 12}}),
+            "name": "乙",
+        },
+        {
+            **row("3", {"强制休整": {"name": "强制休整", "wins": 7, "total": 11}}),
+            "name": "丙",
+        },
+        {
+            **row("4", {"二重奏": {"name": "二重奏", "wins": 1, "total": 1}}),
+            "name": "丁",
+        },
+        {"uid": "5", "name": "戊", "games": []},
+    ]
+    ranked = strategy_player_rows(rows, "二重奏")
+    assert [item["uid"] for item in ranked] == ["1", "2", "4"]
+    by_uid = {item["uid"]: item for item in ranked}
+    assert by_uid["1"]["wins"] == 20
+    assert by_uid["1"]["total"] == 35
+    assert by_uid["1"]["rate"] == 57.1
+    assert by_uid["1"]["lower"] == 40.86
+    assert by_uid["1"]["strategy"] == "二重奏"
+    assert by_uid["2"]["lower"] == 39.06
+    assert by_uid["4"]["lower"] == 20.65
+
+
+def test_strategy_player_rows_alias_and_unknown_handling():
+    rows = [
+        {
+            **row("1", {"二重奏": {"name": "二重奏", "wins": 3, "total": 4}}),
+            "name": "甲",
         }
     ]
-    archive = {
-        "1": {
-            "games": [
-                # 当前窗口里已有（uid, ts, 策略名相同）：不重复计
-                {"strategy": "二重奏", "success": True, "ts": 100,
-                 "modeType": "MULTI", "modeDifficulty": "ABYSS"},
-                # 窗口外的归档胜场：计 1
-                {"strategy": "二重奏", "success": True, "ts": 200,
-                 "modeType": "MULTI", "modeDifficulty": "ABYSS"},
-                # 独立模拟 / 非终极难度：跳过
-                {"strategy": "强制休整", "success": True, "ts": 300,
-                 "modeType": "SINGLE", "modeDifficulty": "ABYSS"},
-                {"strategy": "强制休整", "success": True, "ts": 400,
-                 "modeType": "MULTI", "modeDifficulty": "HARD"},
-                # 非通关记录即使混进来也不计
-                {"strategy": "二重奏", "success": False, "ts": 500,
-                 "modeType": "MULTI", "modeDifficulty": "ABYSS"},
-            ]
-        },
-        "2": {
-            "games": [
-                {"strategy": "二重奏", "success": True, "ts": 200,
-                 "modeType": "MULTI", "modeDifficulty": "ABYSS"},
-            ]
-        },
-    }
-    extra = archive_strategy_extra_wins(archive, rows)
-    assert extra == {"二重奏": 2}
-
-
-def test_archive_wins_are_display_only_and_do_not_change_ranking():
-    rows = [row("1", {"二重奏": {"name": "二重奏", "wins": 20, "total": 35}})]
-    plain = strategy_leaderboard_rows(rows)
-    with_archive = strategy_leaderboard_rows(rows, archive_extra={"二重奏": 48})
-    assert with_archive[0]["lower"] == plain[0]["lower"]
-    assert with_archive[0]["rate"] == plain[0]["rate"]
-    assert with_archive[0]["archive_wins"] == 48
-    assert plain[0]["archive_wins"] == 0
+    target = strategy_board_target("复奏策略榜")
+    assert target == "二重奏"
+    ranked = strategy_player_rows(rows, target)
+    assert len(ranked) == 1
+    assert ranked[0]["lower"] == 30.06
+    assert strategy_player_rows(rows, "不存在") == []
+    assert strategy_player_rows(rows, "") == []
+    assert strategy_player_rows([{"uid": "x"}], "二重奏") == []

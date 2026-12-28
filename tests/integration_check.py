@@ -1643,6 +1643,21 @@ async def main() -> int:
             _strategy_out == [],
             f"实际输出 {_strategy_out!r}",
         )
+    for _single_strategy_cmd in (
+        "二重奏策略榜",
+        "复奏策略榜",
+        "/ark二重奏策略榜",
+    ):
+        _single_out = await drive(
+            plugin.show_garrison_bond_rank(
+                StubEvent(_single_strategy_cmd, at_or_wake=True, private=False)
+            )
+        )
+        check(
+            f"{_single_strategy_cmd} 不会触发盟约榜提示",
+            _single_out == [],
+            f"实际输出 {_single_out!r}",
+        )
 
     check("terminate shuts the scheduler down", plugin.scheduler is None)
 

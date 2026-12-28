@@ -186,7 +186,7 @@
             {% endif %}
             <div style="min-width: 0">
               <div class="gy-name">{{ row.name }}</div>
-              <div class="gy-meta">{{ row.wins }} 胜 / {{ row.total }} 场{% if row.archive_wins %} · 归档另有 {{ row.archive_wins }} 胜{% endif %}</div>
+              <div class="gy-meta">{{ row.wins }} 胜 / {{ row.total }} 场</div>
             </div>
           </div>
           <div class="gy-rate">{{ '%.1f'|format(row.rate) }}%</div>
@@ -200,7 +200,6 @@
       <div class="gy-foot">
         数据来源：森空岛卫戍协议接口 · 仅多人终极（联合模拟 · 终极难度） · 每个绑定角色最近 100 局 ·
         w = 该策略胜场数，n = 该策略总场次（含失败局） · 下限越高越稳，场次少的策略会被自然压低 ·
-        归档只有通关胜局（无失败局），归档胜场仅作参考、不计入下限 ·
         刷新 {{ rank.updated }}
         <div class="gy-formula">
           下限 = (w + z²/2)/(n + z²) − z/(n + z²) · √( w(n−w)/n + z²/4 )，z = 1.96

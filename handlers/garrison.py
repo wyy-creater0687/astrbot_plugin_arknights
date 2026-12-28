@@ -34,7 +34,9 @@ from ..core.garrison import streak_board_rows
 from ..core.garrison import game_bond_rows
 from ..core.garrison import strategy_stats
 from ..core.garrison import strategy_leaderboard_rows
-from ..core.garrison import archive_strategy_extra_wins
+from ..core.garrison import strategy_board_target
+from ..core.garrison import strategy_player_rows
+from ..core.garrison import wilson_lower_bound
 from ..core.garrison import WILSON_Z
 from ..core.garrison import game_full_bonds
 from ..core.garrison import bond_display_text
@@ -1074,10 +1076,7 @@ class GarrisonMixin:
         rows, updated = await self._collect_garrison_rank(
             requester_uid=await self._caller_uid(event)
         )
-        # 归档里只有通关胜局（没有失败局，且是按盟约榜裁剪的），不能并入
-        # Wilson 的 w/n；能安全调用的是「窗口之外的归档胜场」参考数。
-        extra_wins = archive_strategy_extra_wins(self._load_bond_archive(), rows)
-        ranked = strategy_leaderboard_rows(rows, archive_extra=extra_wins)
+        ranked = strategy_leaderboard_rows(rows)
         if not ranked:
             yield event.plain_result(
                 "还没有可统计的策略数据。\n"
@@ -1088,6 +1087,115 @@ class GarrisonMixin:
         entries = self._garrison_rank_entries(ranked, "")
         async for result in self._emit_strategy_rank(
             event, entries, len(ranked), updated
+        ):
+            yield result
+
+    async def _emit_strategy_player_rank(
+        self,
+        event: AstrMessageEvent,
+        strategy_name: str,
+        entries: list[dict[str, Any]],
+        updated: int,
+    ):
+        """Render one strategy's per-role Wilson board, with text fallback."""
+        for row in entries:
+            last = int(row.get("last_game") or 0)
+            row["last_text"] = (
+                datetime.fromtimestamp(last).strftime("%m-%d %H:%M")
+                if last
+                else "—"
+            )
+        total_games = sum(int(row.get("total") or 0) for row in entries)
+        total_wins = sum(int(row.get("wins") or 0) for row in entries)
+        overall_lower = (
+            round(wilson_lower_bound(total_wins, total_games) * 100.0, 2)
+            if total_games
+            else 0.0
+        )
+        context = {
+            "entries": entries,
+            "total": len(entries),
+            "strategy_name": strategy_name,
+            "total_wins": total_wins,
+            "total_games": total_games,
+            "overall_lower": f"{overall_lower:.2f}",
+            "updated": datetime.fromtimestamp(updated).strftime("%m-%d %H:%M"),
+            "title": f"卫戍协议 · {strategy_name}策略榜",
+            "subtitle": (
+                "仅多人终极（联合模拟 · 终极难度） · 各绑定角色最近 100 局 · "
+                f"按「{strategy_name}」Wilson 得分下限排名（z = {WILSON_Z}） · "
+                f"共 {len(entries)} 个角色"
+            ),
+        }
+        image = await self._render(
+            "garrison_strategy_players.html", {"rank": context}
+        )
+        if image is None:
+            lines = [
+                f"{context['title']}（{total_wins} 胜 / {total_games} 场 · "
+                f"全服下限 {overall_lower:.2f}%）"
+            ]
+            lines += [
+                f"{row['rank']}. {row['name']} · 下限 {row['lower']:.2f}%"
+                f"（{row['wins']}/{row['total']} 场 · 胜率 {row['rate']:.1f}%）"
+                for row in entries
+            ]
+            yield event.plain_result("\n".join(lines))
+            return
+        yield event.chain_result([Image.fromFileSystem(str(image))])
+
+    @filter.regex(re.compile(r"策略榜\s*$"))
+    async def show_strategy_player_rank(self, event: AstrMessageEvent):
+        """Show one strategy's complete player board.
+
+        `二重奏策略榜` (or the alias `复奏策略榜`) lists every bound role that
+        played that strategy in its latest 100 multi-ultimate games, ranked by
+        the role's own Wilson lower bound for that strategy. The overall board
+        (`策略榜` and its ark/卫戍 aliases) remains owned by the registered
+        :meth:`show_strategy_rank` command.
+        """
+        raw_text = event.get_message_str().strip()
+        if is_own_command_name(raw_text, getattr(self, "_HINT_HANDLERS", {})):
+            return
+        strategy_name = strategy_board_target(raw_text)
+        if not strategy_name:
+            return
+        rows, updated = await self._collect_garrison_rank(
+            requester_uid=await self._caller_uid(event)
+        )
+        ranked = strategy_player_rows(rows, strategy_name)
+        if not ranked:
+            known = sorted(
+                {
+                    str(name)
+                    for row in rows
+                    for name in (row.get("strategy_stats") or {})
+                    if str(name)
+                }
+            )
+            explicit = bool(
+                getattr(event, "is_at_or_wake_command", False)
+            ) or raw_text.lstrip().startswith(("/", "!", "！", "~", "～"))
+            if strategy_name not in known and not explicit:
+                return
+            if strategy_name not in known:
+                names = "、".join(known[:12]) or "（暂无）"
+                yield event.plain_result(
+                    f"没有叫「{strategy_name}」的策略数据。\n"
+                    f"可用的策略：{names} 等 {len(known)} 个。\n"
+                    "用法：`策略榜` 看总榜，`二重奏策略榜` 看单个策略。"
+                )
+            else:
+                yield event.plain_result(
+                    f"暂时没有「{strategy_name}」的多人终极战绩，"
+                    "等绑定角色完成一次采集后再试。"
+                )
+            return
+        entries = self._garrison_rank_entries(
+            ranked, await self._caller_uid(event)
+        )
+        async for result in self._emit_strategy_player_rank(
+            event, strategy_name, entries, updated
         ):
             yield result
 
@@ -1949,6 +2057,10 @@ class GarrisonMixin:
         对局时间由近到远；绝技按结算阵容的精锐干员数分 I / II 两级。
         """
         raw_text = event.get_message_str().strip()
+        # 「策略榜」以及「二重奏策略榜」这类单策略榜不是盟约榜；总榜交给已注册
+        # 指令，单策略榜交给 show_strategy_player_rank，正则这边直接退场。
+        if re.search(r"策略榜\s*$", raw_text):
+            return
         # 消息里 @ 了别的成员时交给单人战绩查询（@某人 炎 第一 / 炎榜 1 …）；
         # 不在这里把「炎榜 1」当成「盟约榜只展示前 1 名」。
         mention_targets, _cleaned = self._extract_bond_mentions(event, raw_text)
